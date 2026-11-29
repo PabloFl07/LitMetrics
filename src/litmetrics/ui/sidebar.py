@@ -9,15 +9,18 @@ database), a second selector below lists the others. Opening such a dataset from
 its file again (``reading.open_kept``), so the selector comes back with it. Picking one only
 records the choice: ``reading.read_chosen_part``, run by app.py before the page, reads it.
 
-Below them, an Export button opens a dialog that downloads the active dataset in another
-format (``core/io/export.py``). The file is only written when the user clicks the download
-button: ``st.download_button`` gets a function, not the bytes, so no rerun converts the
-dataset. Above the button, a warning lists what the file will not hold as in the original
-(``export.export_warnings``) and, when values will be written empty, a report lists each one
-with its row (``export.unparsed_report``), to preview and download. Right above the button,
-for a slow format and a large dataset, how long the file takes to write
-(``export.slow_export``): a warning, or an error when the browser may give up waiting.
+Below them, an Export button opens a dialog that downloads the active dataset in another format
+(``core/io/export.py``), under a name the user can change (``ui/file_name.py``). The file is
+only written when the user clicks the download button: ``st.download_button`` gets a function,
+not the bytes, so no rerun converts the dataset. Above the button, a warning lists what the
+file will not hold as in the original (``export.export_warnings``) and, when values will be
+written empty, a report lists each one with its row (``export.unparsed_report``), to preview
+and download. Right above the button, for a slow format and a large dataset, how long the file
+takes to write (``export.slow_export``): a warning, or an error when the browser may give up
+waiting.
 """
+
+from collections.abc import Callable
 
 import streamlit as st
 
@@ -25,7 +28,7 @@ from litmetrics.config import ExportConfig
 from litmetrics.core.io import export
 from litmetrics.core.io.base import LoadedDataset
 from litmetrics.core.io.library import LibraryEntry
-from litmetrics.ui import cache, reading, state, text
+from litmetrics.ui import cache, file_name, reading, state, text
 
 
 def draw() -> None:
@@ -109,19 +112,26 @@ def _on_part_switch() -> None:
 
 def _export() -> None:
     """Button that opens the Export dialog, when a dataset is active."""
-    if state.get_dataset() is None:
+    if (dataset := state.get_dataset()) is None:
         return
     if st.button("Export", icon=":material/download:", width="stretch"):
-        _export_dialog()
+        export_dialog(dataset, reading.active_part())
 
 
-# A dialog is a fragment: changing the format reruns only the dialog, not the page behind it.
+# A dialog is a fragment: changing the format reruns only the dialog, not the page behind it,
+# with the same arguments.
 @st.dialog("Export dataset", width="medium", icon=":material/download:")
-def _export_dialog() -> None:
-    """Download the active dataset as a file of another format, warned of what it loses."""
-    if (dataset := state.get_dataset()) is None:
-        st.info("Load a file in the Load page to export it.")
-        return
+def export_dialog(
+    dataset: LoadedDataset,
+    part: str | None = None,
+    on_download: Callable[[], None] | None = None,
+) -> None:
+    """Download ``dataset`` as a file of another format, warned of what it loses.
+
+    Opened from the sidebar for the active dataset, and from other pages for one they made
+    (the Cleaning page: the clean dataset, with ``part`` "clean" in the file name, and
+    ``on_download`` saving its report when the file is downloaded).
+    """
     names = [fmt.name for fmt in export.EXPORT_FORMATS]
     # Offer another format than the one read first: same format is rarely what is wanted.
     name = st.segmented_control(
@@ -130,22 +140,24 @@ def _export_dialog() -> None:
         default=next((n for n in names if n != dataset.format), names[0]),
         required=True,
     )
-    file_name = export.export_file_name(dataset.name, reading.active_part(), name)
-    warnings = export.export_warnings(dataset, file_name)
+    download_name = file_name.file_name_input(
+        export.export_stem(dataset.name, part), name, key="export_file_name"
+    )
+    warnings = export.export_warnings(dataset, download_name)
     if warnings:
         # Messages quote column and file names: escaped, so they show as written.
         st.warning("\n".join(f"- {text.md(message)}" for message in warnings))
-    _problem_report(dataset, file_name)
+    _problem_report(dataset, download_name)
     _slow_export(dataset, name)
     df = dataset.df
     st.download_button(
         "Download",
         # Called only on click, in another thread: no rerun converts the dataset.
         data=lambda: export.export(df, name),
-        file_name=file_name,
+        file_name=download_name,
         mime=export.export_format(name).mime,
-        # Downloading changes nothing in the app: no rerun.
-        on_click="ignore",
+        # Downloading changes nothing in the app: no rerun, unless the caller acts on it.
+        on_click=on_download or "ignore",
         icon=":material/download:",
         type="primary",
         width="stretch",

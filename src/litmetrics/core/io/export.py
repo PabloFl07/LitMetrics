@@ -126,10 +126,35 @@ def export_file_name(source_name: str, part: str | None, name: str) -> str:
     Raises:
         ValueError: No export format has that name.
     """
+    return export_stem(source_name, part) + export_format(name).extension
+
+
+def export_stem(source_name: str, part: str | None) -> str:
+    """The name of the export without extension (``export_file_name``): what the export
+    dialog offers to edit."""
     stem = PurePath(source_name).stem or "dataset"
-    if part:
-        stem = f"{stem}_{part}"
-    return stem + export_format(name).extension
+    return f"{stem}_{part}" if part else stem
+
+
+def typed_file_name(typed: str, name: str, fallback: str) -> str:
+    """The file name for a name the user typed, with the extension of format ``name``.
+
+    The extension is always added: one typed by hand (any export format's, in any case) is
+    dropped first, so ``data.CSV`` exported as Parquet is ``data.parquet``. Characters some
+    systems refuse become ``_``, and dots or spaces at the end go (Windows drops them). An
+    empty name is ``fallback`` (``export_stem``).
+
+    Raises:
+        ValueError: No export format has that name.
+    """
+    extension = export_format(name).extension
+    stem = typed.strip()
+    for fmt in EXPORT_FORMATS:
+        if stem.casefold().endswith(fmt.extension):
+            stem = stem[: -len(fmt.extension)]
+            break
+    stem = _UNSAFE_FILE_CHARS.sub("_", stem).rstrip(". ").strip()
+    return (stem or fallback) + extension
 
 
 # Columns of ``unparsed_report``, in order: row number (1 = first row of data, the header not
