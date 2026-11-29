@@ -17,11 +17,12 @@ from datetime import datetime
 from functools import partial
 from pathlib import Path
 
+import pandas as pd
 import streamlit as st
 
 from litmetrics.config import CleanConfig
 from litmetrics.core.clean import report
-from litmetrics.core.clean.detectors import SKIP, STAGE_TITLES, STAGES
+from litmetrics.core.clean.detectors import SKIP, STAGE_TITLES, STAGES, Finding
 from litmetrics.core.clean.engine import (
     BY_DEFAULT,
     BY_LIMIT,
@@ -52,8 +53,12 @@ _DECIDED_BY = {
     BY_DEFAULT: ("Default", "gray"),
     BY_LIMIT: ("Ruleset limit", "orange"),
 }
-# Width (px) of the action selector of a step: fits "Fill with the median (12,345.5)".
-_ACTION_WIDTH = 240
+# Width (px) of the action selector of a step, compact (styles: ``clean_action_``): fits
+# "Fill with the median (12,345.5)", and leaves room at its right for Reset.
+_ACTION_WIDTH = 200
+# Stage of the findings of the column rules: drawn under "Rules" with the general rules, not
+# among the autodetected findings.
+_COLUMN_RULES_STAGE = "domain"
 # Widths of the main column and the side panel.
 _LAYOUT = (2, 1)
 
@@ -203,28 +208,38 @@ def _steps(run: CleanRun, ruleset: Ruleset) -> None:
     numbers: dict[str, int] = {}
     for n, rule in enumerate(ruleset.rules, 1):
         numbers.setdefault(rule.text, n)
-    any_shown = False
+    rules = []
     if shown != "Decided by you":
         rules = [
             (n, rule, decided)
             for n, (rule, decided) in enumerate(steps_by_rule(ruleset, run.steps), 1)
             if shown != "Applied" or any(s.applied for s in decided)
         ]
-        if rules:
-            any_shown = True
-            st.subheader("General rules", anchor=False)
-            for number, rule, decided in rules:
-                _rule(number, rule, decided)
-    for stage, _ in STAGES:
-        steps = [s for s in run.steps if s.stage == stage and keep(s)]
-        if not steps:
-            continue
-        any_shown = True
+    by_stage = {
+        stage: steps
+        for stage, _ in STAGES
+        if (steps := [s for s in run.steps if s.stage == stage and keep(s)])
+    }
+    column_rules_steps = by_stage.pop(_COLUMN_RULES_STAGE, [])
+    if not rules and not column_rules_steps and not by_stage:
+        st.info("No step matches this filter.")
+        return
+    if rules or column_rules_steps:
+        st.header("Rules", anchor=False)
+    if rules:
+        st.subheader("General rules", anchor=False)
+        for number, rule, decided in rules:
+            _rule(number, rule, decided)
+    if column_rules_steps:
+        st.subheader(STAGE_TITLES[_COLUMN_RULES_STAGE], anchor=False)
+        for step in column_rules_steps:
+            _step(step, numbers)
+    if by_stage:
+        st.header("Autodetected", anchor=False)
+    for stage, steps in by_stage.items():
         st.subheader(STAGE_TITLES[stage], anchor=False)
         for step in steps:
             _step(step, numbers)
-    if not any_shown:
-        st.info("No step matches this filter.")
 
 
 def _rule(number: int, rule: Rule, decided: tuple[Step, ...]) -> None:
@@ -237,7 +252,7 @@ def _rule(number: int, rule: Rule, decided: tuple[Step, ...]) -> None:
         tag = f":green-badge[Applied to {applied}]"
     else:
         tag = ":gray-badge[Not applied]"
-    label = f"**{text.md(rule.text)}** {tag} :blue-badge[Rule {number}]"
+    label = f"**{text.md(rule.text)}** :blue-badge[Rule {number}] {tag}"
     with st.expander(label, key=state.widget_key(f"clean_rule_step_{number}")):
         if rule.why:
             st.markdown(f":material/info: {text.md(rule.why)}")
@@ -256,8 +271,19 @@ def _rule(number: int, rule: Rule, decided: tuple[Step, ...]) -> None:
                     else "not applied"
                 )
             )
-            lines.append(f"- {text.md(finding.title)}: {finding.affected:,} {finding.unit}, {done}")
+            lines.append(f"- {_title(finding)}: {_amount(finding.affected, finding.unit)}, {done}")
         st.markdown("\n".join(lines))
+
+
+def _title(finding: Finding) -> str:
+    """Markdown of the title of ``finding``, with its column as a chip, as the column rules
+    draw it: "Extra spaces in 'city'" -> "Extra spaces in :gray-badge[city]". The title
+    quotes it ("'city'") so the reports read well; a title that does not is drawn as is."""
+    quoted = f"'{finding.column}'"
+    if finding.column is None or quoted not in finding.title:
+        return text.md(finding.title)
+    before, after = finding.title.split(quoted, 1)
+    return f"{text.md(before)}:gray-badge[{text.md(finding.column)}]{text.md(after)}"
 
 
 def _step(step: Step, numbers: dict[str, int]) -> None:
@@ -273,23 +299,62 @@ def _step(step: Step, numbers: dict[str, int]) -> None:
     if step.decided_by == BY_RULE and step.rule in numbers:
         who = f"Rule {numbers[step.rule]}"
     done = ":green-badge[Applied]" if step.applied else ":gray-badge[Not applied]"
-    label = f"**{text.md(finding.title)}** {done} :{color}-badge[{text.md(who)}]"
+    # How much it touches, right after the title: inside the bold part, so it stays with the
+    # title on the left (styles: not bold). Tags read from the right: whether it was applied
+    # (always last, so they line up from step to step), then who decided.
+    size = f":gray[· {_amount(finding.affected, finding.unit)}]"
+    label = f"**{_title(finding)} {size}** :{color}-badge[{text.md(who)}] {done}"
     with st.expander(label, key=state.widget_key(f"clean_step_{finding.key}")):
-        about, decide = st.columns([3, 2], vertical_alignment="center")
+        about, decide = st.columns([4, 3], vertical_alignment="center")
     # Body text, not captions: captions are small and grey, hard to read in a list of steps.
     with about:
-        st.markdown(f"**{finding.affected:,} {finding.unit}.** {text.md(finding.reason)}")
+        st.markdown(text.md_bold(finding.reason, finding.emphasis))
+        if finding.changes:
+            n = len(finding.changes)
+            if st.button(
+                f"See the {n:,} {'variant' if n == 1 else 'variants'}",
+                key=state.widget_key(f"clean_changes_{finding.key}"),
+                icon=":material/list:", type="tertiary",
+            ):  # fmt: skip
+                _changes_dialog(finding)
         if step.rule:
             st.markdown(f":material/rule: {text.md(step.rule)}")
         if step.why:
             st.markdown(f":material/info: {text.md(step.why)}")
-    with decide, st.container(horizontal=True, vertical_alignment="center", gap="small"):
+    # Right-aligned: the action sits at the edge of the expander, under its header's end.
+    with (
+        decide,
+        st.container(
+            horizontal=True, horizontal_alignment="right", vertical_alignment="center", gap="small"
+        ),
+    ):
         _action(step)
 
 
+@st.dialog("Spelling variants", width="medium")
+def _changes_dialog(finding: Finding) -> None:
+    """Every value ``finding`` would change, what it becomes and its rows, in a table."""
+    st.markdown(_title(finding))
+    rows = sum(n for _, _, n in finding.changes)
+    st.caption(
+        f"{len(finding.changes):,} spellings in {_amount(rows, finding.unit)}. Unifying writes "
+        "each one as the spelling on its right, the most frequent of its group."
+    )
+    st.dataframe(
+        pd.DataFrame(finding.changes, columns=["Written", "Becomes", "Rows"]),
+        hide_index=True, width="stretch",
+    )  # fmt: skip
+
+
+def _amount(n: int, unit: str) -> str:
+    """``n`` with its unit, singular for one: "1 column", "1,218 values". Units are plurals
+    in "s" (``Finding.unit``)."""
+    return f"{n:,} {unit.removesuffix('s') if n == 1 else unit}"
+
+
 def _action(step: Step) -> None:
-    """Selector of the action of a finding and, at its right, the way back to the ruleset's
-    choice. Drawn inside a horizontal container."""
+    """Selector of the action of a finding and, at its right, Reset: the way back to the
+    ruleset's choice. Drawn inside a horizontal container."""
     finding = step.finding
     actions = list(finding.actions)
     if len(actions) == 1:
@@ -305,7 +370,7 @@ def _action(step: Step) -> None:
     )  # fmt: skip
     if step.decided_by == BY_USER:
         st.button(
-            "Back to the ruleset", key=state.widget_key(f"clean_reset_{finding.key}"),
+            "Reset", key=state.widget_key(f"clean_reset_{finding.key}"),
             icon=":material/undo:", type="tertiary",
             on_click=state.set_clean_decision, args=(finding.key, None),
             help="Forget your choice: the ruleset decides again.",

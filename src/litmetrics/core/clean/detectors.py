@@ -105,6 +105,12 @@ class Finding:
         choices: The ways to solve it. ``SKIP`` is always possible and is not listed.
         default: Action id taken when neither the user nor a rule decides.
         subject: What tells two findings of one kind and column apart (a domain rule).
+        emphasis: Parts of ``reason`` shown in bold where it is drawn as Markdown (the limits
+            of the range of an outlier finding and its threshold). Each one appears in
+            ``reason`` as written, as a whole word or number.
+        changes: Every value the finding would change, what it becomes and the rows that hold
+            it, most frequent first: all of them, where ``examples`` only shows a few
+            (spelling variants).
     """
 
     kind: str
@@ -117,6 +123,8 @@ class Finding:
     choices: tuple[Choice, ...] = ()
     default: str = SKIP
     subject: str = ""
+    emphasis: tuple[str, ...] = ()
+    changes: tuple[tuple[str, str, int], ...] = ()
 
     @property
     def key(self) -> str:
@@ -269,14 +277,21 @@ def spelling_variants(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[
         pairs = {v: g[0] for key, g in groups.items() if key for v in g[1:]}
         if pairs:
             free_text = s.present and s.distinct / s.present > SPELLING_FREE_TEXT_SHARE
+            ordered = sorted(pairs, key=lambda v: -int(s.counts[v]))
+            title = (
+                f"Possible spelling variants in '{s.name}'"
+                if free_text
+                else f"Same value written differently in '{s.name}'"
+            )
             findings.append(Finding(
-                "spelling", s.name, f"Same value written differently in '{s.name}'",
+                "spelling", s.name, title,
                 "Equal but for case, accents or punctuation. Kept: the most frequent spelling."
                 + (" Mostly distinct texts: two spellings may be two different things."
                    if free_text else ""),
                 int(s.counts[list(pairs)].sum()), "cells", _changes(pairs, s.counts),
                 (Choice("apply", "Unify", ops.MapValues(s.name, tuple(pairs.items()))),),
                 SKIP if free_text else "apply",
+                changes=tuple((v, pairs[v], int(s.counts[v])) for v in ordered),
             ))  # fmt: skip
     return findings
 
@@ -451,7 +466,7 @@ def domain(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Finding]:
         if check.clippable:
             choices.append(Choice("clip", "Move to the limit", ops.ClipWhere(check)))
         findings.append(Finding(
-            "domain", check.column, f"{n:,} values break '{check.text}'",
+            "domain", check.column, f"Values that break '{check.text}'",
             f"Breaks your rule {check.text}.", n, "cells", _counted(shown),
             tuple(choices), "set_missing", subject=check.text,
         ))  # fmt: skip
@@ -486,8 +501,8 @@ def outliers(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Finding]:
         if far.size == 0:
             continue
         findings.append(Finding(
-            "outliers", s.name, f"{far.size:,} outliers in '{s.name}'",
-            f"Outside {_q(low)} to {_q(high)}: more than {OUTLIER_Z} robust deviations from the "
+            "outliers", s.name, f"Outliers in '{s.name}'",
+            f"Outside {_q(low)} to {_q(high)}. More than {OUTLIER_Z} robust deviations from the "
             f"median{' (log scale)' if log else ''}.",
             int(far.size), "cells", _counted(pd.Series(far).value_counts()),
             (
@@ -496,6 +511,7 @@ def outliers(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Finding]:
                 Choice("clip", "Move to the limit", ops.Clip(s.name, low, high)),
             ),
             SKIP,
+            emphasis=(_q(low), _q(high), str(OUTLIER_Z)),
         ))  # fmt: skip
     return findings
 
@@ -515,7 +531,7 @@ def infrequent(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Finding
             continue
         values = tuple(str(v) for v in rare.index)
         findings.append(Finding(
-            "infrequent", s.name, f"{len(values):,} infrequent values in '{s.name}'",
+            "infrequent", s.name, f"Infrequent values in '{s.name}'",
             f"Each in less than {INFREQUENT_SHARE:.0%} of the rows.",
             int(rare.sum()), "cells", _counted(rare),
             (
@@ -539,7 +555,7 @@ def duplicate_rows(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Fin
     if n == 0:
         return []
     return [Finding(
-        "duplicates", None, f"{n:,} duplicate rows",
+        "duplicates", None, "Duplicate rows",
         "Equal to an earlier row, ignoring case and spaces. The first is kept.",
         n, "rows", tuple(f"row {i + 1}" for i in np.flatnonzero(repeated)[:EXAMPLES]),
         (Choice("drop_rows", "Drop them", ops.DropDuplicates()),), "drop_rows",
@@ -600,7 +616,7 @@ def missing(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Finding]:
             )  # fmt: skip
         choices.append(Choice("drop_rows", "Drop the rows", ops.DropRowsMissing(s.name)))
         findings.append(Finding(
-            "missing", s.name, f"{s.missing:,} missing in '{s.name}' ({s.missing / s.rows:.1%})",
+            "missing", s.name, f"Missing values in '{s.name}' ({s.missing / s.rows:.1%})",
             f"{s.missing / s.rows:.1%} of the rows have no value.",
             s.missing, "cells", (), tuple(choices), SKIP,
         ))  # fmt: skip
