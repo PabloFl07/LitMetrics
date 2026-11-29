@@ -1,0 +1,61 @@
+{#
+  Report of a cleaning run as a standalone HTML page. Rendered by ``core/clean/report.py`` with
+  autoescape on. Context: ``report`` = ``clean.report.build``.
+#}
+{% set s = report.summary %}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cleaning report</title>
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; max-width: 1100px; margin: 2rem auto; padding: 0 1rem; color: #1f2328; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+  th, td { border-bottom: 1px solid #d0d7de; padding: .35rem .5rem; text-align: left; vertical-align: top; }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .skip { color: #656d76; }
+  code { background: #f6f8fa; padding: 0 .25rem; border-radius: 4px; }
+  @media (prefers-color-scheme: dark) { body { background: #0d1117; color: #e6edf3; } code { background: #161b22; } th, td { border-color: #30363d; } .skip { color: #8d96a0; } }
+</style>
+</head>
+<body>
+<h1>Cleaning report</h1>
+<p>Ruleset <code>{{ report.ruleset }}</code>. {{ s.findings }} findings, {{ s.applied }} applied:
+{{ "{:,}".format(s.rows_dropped) }} rows dropped and {{ "{:,}".format(s.cells_changed) }} cells changed, in {{ s.seconds }} s.</p>
+<table>
+<tr><th></th><th>Before</th><th>After</th></tr>
+<tr><td>Rows</td><td class="n">{{ "{:,}".format(s.rows_before) }}</td><td class="n">{{ "{:,}".format(s.rows_after) }}</td></tr>
+<tr><td>Columns</td><td class="n">{{ s.columns_before }}</td><td class="n">{{ s.columns_after }}</td></tr>
+</table>
+<h2>Steps</h2>
+<table>
+<tr><th>Stage</th><th>Finding</th><th>Affected</th><th>Done</th><th>Decided by</th><th>Why</th></tr>
+{% for step in report.steps %}
+<tr{% if step.action == "skip" %} class="skip"{% endif %}>
+  <td>{{ step.stage }}</td>
+  <td><strong>{{ step.title }}</strong><br>{{ step.reason }}</td>
+  <td class="n">{{ "{:,}".format(step.affected) }} {{ step.unit }}</td>
+  <td>{{ step.action_label }}</td>
+  <td>{{ step.decided_by }}{% if step.rule %} (<code>{{ step.rule }}</code>){% endif %}</td>
+  <td>{{ step.why }}</td>
+</tr>
+{% endfor %}
+</table>
+<h2>Columns</h2>
+<table>
+<tr><th>Column</th><th>Kind</th><th>Missing</th><th>Distinct</th><th>Min</th><th>Max</th></tr>
+{% for c in report.columns %}
+{% set b, a = c.before, c.after %}
+<tr>
+  <td><code>{{ c.name }}</code></td>
+  <td>{% if b %}{{ b.kind }}{% endif %}{% if a and b and a.kind != b.kind %} → {{ a.kind }}{% endif %}{% if not a %} (dropped){% endif %}</td>
+  <td class="n">{% if b %}{{ b.missing }}{% endif %}{% if a %} → {{ a.missing }}{% endif %}</td>
+  <td class="n">{% if b %}{{ b.distinct }}{% endif %}{% if a %} → {{ a.distinct }}{% endif %}</td>
+  <td>{% if b and b.min is not none %}{{ b.min }}{% endif %}{% if a and a.min is not none %} → {{ a.min }}{% endif %}</td>
+  <td>{% if b and b.max is not none %}{{ b.max }}{% endif %}{% if a and a.max is not none %} → {{ a.max }}{% endif %}</td>
+</tr>
+{% endfor %}
+</table>
+</body>
+</html>

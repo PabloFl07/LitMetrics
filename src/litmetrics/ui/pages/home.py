@@ -1,10 +1,11 @@
 """Home page: what the app does, where the user is, and where to go next.
 
 Sections from top to bottom:
-- The active dataset: its name, size and format, with links to Profile and Load. With no
-  dataset, a prompt to load one and the formats that can be read.
-- The three steps of the flow (Load -> Profile -> Visualization), each in a card with what it
-  does, whether it is ready and a link to its page.
+- The active dataset: its name, size and format, with links to Profiling, Cleaning,
+  Visualization and Load. With no dataset, a prompt to load one and the formats that can be
+  read.
+- The four steps of the flow (Load -> Profiling -> Cleaning -> Visualization), each in a card
+  with what it does, whether it is ready and a link to its page.
 
 Nothing here touches the rows: every number comes from the shape of the DataFrame and the
 dataset library, so the page is instant on any dataset.
@@ -56,11 +57,19 @@ _STEPS = (
         needs_dataset=False,
     ),
     _Step(
-        "Profile",
+        "Profiling",
         "query_stats",
         "Check quality before analysing: missing values, duplicates, outliers, correlation.",
         "Ready",
         "profile",
+        needs_dataset=True,
+    ),
+    _Step(
+        "Cleaning",
+        "cleaning_services",
+        "Fix what is wrong: decide each finding yourself or with rules you can save and reuse.",
+        "Ready",
+        "clean",
         needs_dataset=True,
     ),
     _Step(
@@ -81,7 +90,6 @@ _LOCKED_STATUS = "Needs a dataset"
 
 def home_page() -> None:
     """Entry point registered in app.py."""
-    style.page_header("LitMetrics", "Explore a dataset in three steps: load it, check it, plot it.")
     pages = _pages()
     dataset = state.get_dataset()
     if dataset is None:
@@ -131,8 +139,9 @@ def _active(dataset: LoadedDataset, pages: dict[str, st.Page]) -> None:
             (fmt, "Format", dataset.format, "description"),
         ):
             where.metric(label, value, icon=f":material/{icon}:", border=True)
-        profile, chart, load = st.columns(3)
+        profile, clean, chart, load = st.columns(4)
         profile.page_link(pages["profile"], label="Profile it", icon=":material/query_stats:")
+        clean.page_link(pages["clean"], label="Clean it", icon=":material/cleaning_services:")
         chart.page_link(pages["visualize"], label="Chart it", icon=":material/bar_chart:")
         load.page_link(pages["load"], label="Load another file", icon=":material/upload_file:")
 

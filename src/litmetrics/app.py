@@ -4,6 +4,7 @@ import streamlit as st
 
 from litmetrics.config import PageConfig
 from litmetrics.ui import reading, sidebar, state, style
+from litmetrics.ui.pages.clean import clean_page
 from litmetrics.ui.pages.home import home_page
 from litmetrics.ui.pages.load import load_page
 from litmetrics.ui.pages.profile import profile_page
@@ -15,7 +16,11 @@ def build_pages() -> tuple[st.Page, ...]:
     return (
         st.Page(home_page, title="Home", icon=":material/home:", default=True, url_path="home"),
         st.Page(load_page, title="Load", icon=":material/upload_file:", url_path="load"),
-        st.Page(profile_page, title="Profile", icon=":material/query_stats:", url_path="profile"),
+        # Titles changed (Profile -> Profiling, Clean -> Cleaning); URLs kept for saved links.
+        st.Page(profile_page, title="Profiling", icon=":material/query_stats:", url_path="profile"),
+        st.Page(
+            clean_page, title="Cleaning", icon=":material/cleaning_services:", url_path="clean"
+        ),
         st.Page(
             visualize_page,
             title="Visualization",

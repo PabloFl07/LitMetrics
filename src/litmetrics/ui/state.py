@@ -35,6 +35,27 @@ State kept per browser session:
     chart_filters  Ids of the row filters of the Visualization editor, in the order they are
                 drawn. Each id names the widgets of one filter (its column and its values).
                 Cleared when the dataset changes, like those widgets.
+    clean_decisions  Cleaning page: the user's decision for each finding (finding key ->
+                action id). Cleared when the dataset changes: keys name its columns.
+    clean_domain  Cleaning page: the column rules checked on the active dataset (``Check``s).
+                Cleared when the dataset changes.
+    clean_domain_editor  Rows of the column rules editor: one id per rule, in order. Each id
+                names the widgets of one rule. Cleared when the dataset changes.
+    clean_domain_for  Id of the dataset the ruleset's column rules were last loaded for; None
+                after the dataset changes, so the page loads those the new one can check.
+    clean_left_out  Column rules of the ruleset the active dataset cannot check, one message
+                each (rule and reason).
+    clean_rulesets  Rulesets uploaded in this session: file stem -> JSON text. Kept when the
+                dataset changes: a ruleset works on any dataset.
+    clean_draft  The ruleset being edited (``Ruleset``): taken from the chosen one, changed by
+                the rules editor, used by every run. The chosen ruleset is not changed until it
+                is saved. Kept when the dataset changes.
+    clean_draft_source  Selector id of the ruleset ``clean_draft`` was taken from: when the
+                selection differs, the page takes the chosen ruleset again.
+    clean_messages  What the last ruleset action said (``(level, text)``), shown once.
+    clean_editor  Rows of the general rules editor: one id per rule, in order. Each id
+                names the widgets of one rule.
+    clean_editor_next  Last id given to a row of either rules editor.
 
 The active dataset changes on a new read (``set_dataset``), when the user picks one kept in
 memory (``switch_dataset``) or removes it (``clear_dataset``).
@@ -45,6 +66,8 @@ from typing import Any
 
 import streamlit as st
 
+from litmetrics.core.clean.ops import Check
+from litmetrics.core.clean.ruleset import Ruleset
 from litmetrics.core.io.base import LoadedDataset, Source
 from litmetrics.core.io.formats import Parts
 from litmetrics.core.schema import Schema
@@ -62,6 +85,17 @@ _WIDGET_PREFS = "widget_prefs"
 _CHART_UPLOADS = "chart_config_uploads"
 _CHART_MESSAGES = "chart_config_messages"
 _CHART_FILTERS = "chart_filters"
+_CLEAN_DECISIONS = "clean_decisions"
+_CLEAN_DOMAIN = "clean_domain"
+_CLEAN_DOMAIN_EDITOR = "clean_domain_editor"
+_CLEAN_RULESETS = "clean_rulesets"
+_CLEAN_DOMAIN_FOR = "clean_domain_for"
+_CLEAN_LEFT_OUT = "clean_left_out"
+_CLEAN_DRAFT = "clean_draft"
+_CLEAN_DRAFT_SOURCE = "clean_draft_source"
+_CLEAN_MESSAGES = "clean_messages"
+_CLEAN_EDITOR = "clean_editor"
+_CLEAN_EDITOR_NEXT = "clean_editor_next"
 
 _MULTIPART = "multipart"
 _PART = "part"
@@ -109,6 +143,17 @@ def _defaults() -> dict[str, Any]:
         _CHART_UPLOADS: 0,
         _CHART_MESSAGES: (),
         _CHART_FILTERS: (),
+        _CLEAN_DECISIONS: {},
+        _CLEAN_DOMAIN: (),
+        _CLEAN_DOMAIN_EDITOR: (),
+        _CLEAN_RULESETS: {},
+        _CLEAN_DOMAIN_FOR: None,
+        _CLEAN_LEFT_OUT: (),
+        _CLEAN_DRAFT: None,
+        _CLEAN_DRAFT_SOURCE: None,
+        _CLEAN_MESSAGES: (),
+        _CLEAN_EDITOR: (),
+        _CLEAN_EDITOR_NEXT: 0,
     }
 
 
@@ -497,6 +542,119 @@ def sync_part_switcher(part: str) -> None:
     st.session_state[PART_SWITCHER_WIDGET] = part
 
 
+# Cleaning page
+
+
+def get_clean_decisions() -> dict[str, str]:
+    """The user's decisions on the findings of the Cleaning page: finding key -> action id."""
+    return dict(st.session_state[_CLEAN_DECISIONS])
+
+
+def set_clean_decision(finding: str, action: str | None) -> None:
+    """Decide ``finding`` (an action id), or forget its decision (None: the ruleset decides)."""
+    decisions = dict(st.session_state[_CLEAN_DECISIONS])
+    if action is None:
+        decisions.pop(finding, None)
+    else:
+        decisions[finding] = action
+    st.session_state[_CLEAN_DECISIONS] = decisions
+
+
+def clear_clean_decisions() -> None:
+    st.session_state[_CLEAN_DECISIONS] = {}
+
+
+def get_clean_domain() -> tuple[Check, ...]:
+    """Column rules checked on the active dataset, in the order the user wrote them."""
+    return st.session_state[_CLEAN_DOMAIN]
+
+
+def set_clean_domain(checks: Iterable[Check]) -> None:
+    """Apply new column rules."""
+    st.session_state[_CLEAN_DOMAIN] = tuple(checks)
+
+
+def get_domain_editor() -> tuple[int, ...]:
+    """Rows of the column rules editor: one id per rule, in order."""
+    return st.session_state[_CLEAN_DOMAIN_EDITOR]
+
+
+def set_domain_editor(rows: tuple[int, ...]) -> None:
+    st.session_state[_CLEAN_DOMAIN_EDITOR] = rows
+
+
+def clean_domain_for() -> str | None:
+    """Id of the dataset the ruleset's column rules were last loaded for, or None."""
+    return st.session_state[_CLEAN_DOMAIN_FOR]
+
+
+def set_clean_domain_for(dataset_id: str, left_out: Iterable[str]) -> None:
+    """Record that the ruleset's column rules were loaded for ``dataset_id``, and why each of
+    ``left_out`` was not."""
+    st.session_state[_CLEAN_DOMAIN_FOR] = dataset_id
+    st.session_state[_CLEAN_LEFT_OUT] = tuple(left_out)
+
+
+def get_clean_left_out() -> tuple[str, ...]:
+    """Column rules of the ruleset the active dataset cannot check: rule and reason each."""
+    return st.session_state[_CLEAN_LEFT_OUT]
+
+
+def get_clean_rulesets() -> dict[str, str]:
+    """Rulesets uploaded in this session: file stem -> JSON text."""
+    return dict(st.session_state[_CLEAN_RULESETS])
+
+
+def add_clean_ruleset(name: str, text: str) -> None:
+    st.session_state[_CLEAN_RULESETS] = {**st.session_state[_CLEAN_RULESETS], name: text}
+
+
+def get_clean_draft() -> Ruleset | None:
+    """The ruleset being edited, or None before the Cleaning page took one."""
+    return st.session_state[_CLEAN_DRAFT]
+
+
+def clean_draft_source() -> str | None:
+    """Selector id of the ruleset the draft was taken from, or None."""
+    return st.session_state[_CLEAN_DRAFT_SOURCE]
+
+
+def set_clean_draft(ruleset: Ruleset, source: str | None = None) -> None:
+    """Make ``ruleset`` the one being edited; ``source`` is the selector id it was taken
+    from (None: the same as before, an edit)."""
+    st.session_state[_CLEAN_DRAFT] = ruleset
+    if source is not None:
+        st.session_state[_CLEAN_DRAFT_SOURCE] = source
+
+
+def set_clean_messages(messages: Iterable[tuple[str, str]]) -> None:
+    """What a ruleset action said, as ``(level, text)``: error, warning, info or success."""
+    st.session_state[_CLEAN_MESSAGES] = tuple(messages)
+
+
+def pop_clean_messages() -> tuple[tuple[str, str], ...]:
+    """The messages of the last ruleset action, once: they are cleared."""
+    messages = st.session_state[_CLEAN_MESSAGES]
+    st.session_state[_CLEAN_MESSAGES] = ()
+    return messages
+
+
+def get_rule_editor() -> tuple[int, ...]:
+    """Rows of the general rules editor: one id per rule, in order. Each id names the widgets
+    of its rule."""
+    return st.session_state[_CLEAN_EDITOR]
+
+
+def set_rule_editor(rows: tuple[int, ...]) -> None:
+    st.session_state[_CLEAN_EDITOR] = rows
+
+
+def new_editor_id() -> int:
+    """An id no row of a rules editor has used in this session: names its widgets."""
+    st.session_state[_CLEAN_EDITOR_NEXT] += 1
+    return st.session_state[_CLEAN_EDITOR_NEXT]
+
+
 # Internal helpers
 
 
@@ -505,6 +663,11 @@ def _reset_dependent_state() -> None:
     st.session_state[_SCHEMA] = None
     st.session_state[_SKIPPED] = ()
     st.session_state[_CHART_FILTERS] = ()
+    st.session_state[_CLEAN_DECISIONS] = {}
+    st.session_state[_CLEAN_DOMAIN] = ()
+    st.session_state[_CLEAN_DOMAIN_EDITOR] = ()
+    st.session_state[_CLEAN_DOMAIN_FOR] = None
+    st.session_state[_CLEAN_LEFT_OUT] = ()
     st.session_state[_WIDGET_PREFS] = {
         k: v for k, v in _prefs().items() if not k.startswith(WIDGET_PREFIX)
     }

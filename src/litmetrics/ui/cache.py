@@ -33,8 +33,11 @@ from datetime import datetime
 import pandas as pd
 import streamlit as st
 
-from litmetrics.config import LoadConfig, ProfileConfig, VisualizeConfig
+from litmetrics.config import CleanConfig, LoadConfig, ProfileConfig, VisualizeConfig
 from litmetrics.core import columns, profile, visualize
+from litmetrics.core.clean.checkpoints import MemoryStore
+from litmetrics.core.clean.engine import Cleaner
+from litmetrics.core.clean.history import ReportHistory, SavedReport
 from litmetrics.core.io import formats
 from litmetrics.core.io.base import LoadedDataset, Source
 from litmetrics.core.io.library import DatasetLibrary, LibraryEntry
@@ -101,6 +104,11 @@ def load_dataset(
     file = (_source, _parts) if keep else None
     library.put(LibraryEntry.create(dataset_id, dataset, schema, part, datetime.now(), file))
     return dataset, schema
+
+
+def keep_dataset(dataset_id: str, dataset: LoadedDataset, schema: Schema) -> None:
+    """Add a dataset made in the app (the result of the Cleaning page) to the library."""
+    _library().put(LibraryEntry.create(dataset_id, dataset, schema, None, datetime.now()))
 
 
 def cached_datasets() -> tuple[LibraryEntry, ...]:
@@ -279,3 +287,40 @@ def chart_data(dataset_id: str, _df: pd.DataFrame, spec: visualize.DataSpec) -> 
         ValueError: ``spec`` does not fit the dataset (``visualize.chart_data``). Not cached.
     """
     return visualize.chart_data(_df, spec)
+
+
+# Clean
+
+
+@st.cache_resource(max_entries=CleanConfig.max_cleaners, show_spinner=False)
+def cleaner(dataset_id: str, _df: pd.DataFrame) -> Cleaner:
+    """The cleaner of a dataset, shared by every session (``cache_resource``, never copied).
+
+    Not ``cache_data``: a run holds whole DataFrames (R-C1), and what makes a changed decision
+    fast is the checkpoints the cleaner keeps between runs. Its runs take a lock, so two
+    sessions on one dataset take turns.
+    """
+    return Cleaner(_df, dataset_id, MemoryStore(CleanConfig.max_checkpoints), _WORKERS)
+
+
+@st.cache_resource
+def _report_history() -> ReportHistory:
+    """The saved cleaning reports, shared by every session like the dataset library."""
+    return ReportHistory(CleanConfig.max_reports)
+
+
+def save_report(report: SavedReport) -> None:
+    _report_history().save(report)
+
+
+def saved_reports() -> tuple[SavedReport, ...]:
+    """Saved cleaning reports, newest first."""
+    return _report_history().entries()
+
+
+def forget_report(report_id: str) -> None:
+    _report_history().remove(report_id)
+
+
+def clear_reports() -> None:
+    _report_history().clear()

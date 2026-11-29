@@ -27,7 +27,7 @@ from litmetrics.core.profile import (
 from litmetrics.core.schema import IDENTIFIER_MIN_DISTINCT, IDENTIFIER_MIN_ROWS, Schema
 
 # Templates are files next to this module, so they ship with the installed package.
-_TEMPLATES = Path(__file__).resolve().parent / "templates"
+TEMPLATES = Path(__file__).resolve().parent / "templates"
 _TEMPLATE = "issues_report.md.j2"
 # MIME type of the report, for the download.
 MIME = "text/markdown"
@@ -174,7 +174,7 @@ def issues_report(
             "min_distinct_pct": IDENTIFIER_MIN_DISTINCT * 100,
         },
     }
-    return _environment().get_template(_TEMPLATE).render(context)
+    return markdown_environment().get_template(_TEMPLATE).render(context)
 
 
 def report_file_name(source_name: str, part: str | None = None) -> str:
@@ -188,14 +188,14 @@ def report_file_name(source_name: str, part: str | None = None) -> str:
 
 
 @cache
-def _environment() -> Environment:
+def markdown_environment() -> Environment:
     """The Jinja environment of the templates of this package, built once.
 
     No autoescape: the output is Markdown, escaped by the filters where it holds names.
     ``StrictUndefined`` makes a name missing from the context raise instead of printing nothing.
     """
     env = Environment(
-        loader=FileSystemLoader(_TEMPLATES),
+        loader=FileSystemLoader(TEMPLATES),
         trim_blocks=True,
         lstrip_blocks=True,
         keep_trailing_newline=True,

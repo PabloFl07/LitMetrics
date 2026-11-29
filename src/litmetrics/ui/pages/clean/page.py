@@ -1,0 +1,391 @@
+"""Cleaning page: the entry point, the side panel and the tabs Steps and Report.
+
+Layout: the main column (2/3) holds the tabs; the side panel (1/3, ``.st-key-clean_side``,
+kept in view while the page scrolls) holds, from the top, the numbers before and after (2 x 2
+and the time), the actions on the clean dataset, the ruleset (``ruleset_panel``) and the column
+rules (``column_rules``).
+
+The actions on the clean dataset: use it now (kept in memory as another dataset, so the
+original stays), export it as a file (the Export dialog of the sidebar), or forget the user's
+decisions. A report is saved in the history (``cache.save_report``,
+``CleanConfig.max_reports``, FIFO) when the user uses the clean dataset or downloads it from
+the export dialog. The history is shown even without a dataset, so the reports of earlier
+work can still be downloaded.
+"""
+
+from datetime import datetime
+from functools import partial
+from pathlib import Path
+
+import streamlit as st
+
+from litmetrics.config import CleanConfig
+from litmetrics.core.clean import report
+from litmetrics.core.clean.detectors import SKIP, STAGE_TITLES, STAGES
+from litmetrics.core.clean.engine import (
+    BY_DEFAULT,
+    BY_LIMIT,
+    BY_RULE,
+    BY_USER,
+    CleanRun,
+    Step,
+    steps_by_rule,
+)
+from litmetrics.core.clean.history import EXPORTED, USED, SavedReport
+from litmetrics.core.clean.ruleset import Rule, Ruleset
+from litmetrics.core.io.base import LoadedDataset
+from litmetrics.core.schema import prepare_dataset
+from litmetrics.ui import cache, sidebar, state, style, text
+from litmetrics.ui.pages.clean import column_rules, ruleset_panel
+
+_CFG = CleanConfig
+
+_STEPS_TAB = ":material/checklist: Steps"
+_REPORT_TAB = ":material/description: Report"
+
+# Filter of the Steps tab: label -> which steps it keeps.
+_FILTERS = ("All", "Applied", "Decided by you")
+# How "who decided" is shown: label and badge color.
+_DECIDED_BY = {
+    BY_USER: ("You", "violet"),
+    BY_RULE: ("Rule", "blue"),
+    BY_DEFAULT: ("Default", "gray"),
+    BY_LIMIT: ("Ruleset limit", "orange"),
+}
+# Width (px) of the action selector of a step: fits "Fill with the median (12,345.5)".
+_ACTION_WIDTH = 240
+# Widths of the main column and the side panel.
+_LAYOUT = (2, 1)
+
+
+def clean_page() -> None:
+    """Entry point registered in app.py."""
+    dataset = state.get_dataset()
+    dataset_id = state.get_dataset_id()
+    if dataset is None or dataset_id is None:
+        st.info("Load a file in the Load page to clean it.")
+        _history()
+        return
+    if dataset.n_cols == 0:
+        st.info("The dataset has no columns to clean.")
+        return
+
+    ruleset, error = ruleset_panel.prepare(dataset_id, dataset.df)
+    run = _run(dataset_id, dataset, ruleset)
+    main, side = st.columns(_LAYOUT, gap="medium")
+    with side, st.container(key="clean_side"):
+        _summary(run, dataset)
+        _actions(run, dataset)
+        st.divider()
+        ruleset_panel.draw(ruleset, error, dataset.df)
+        column_rules.draw(dataset)
+    with main:
+        # on_change="rerun": only the open tab runs (R-E1).
+        steps, downloads = st.tabs(
+            [_STEPS_TAB, _REPORT_TAB],
+            on_change="rerun",
+            key=state.widget_key("clean_tab"),
+        )
+        if steps.open:
+            with steps:
+                _steps(run, ruleset)
+        if downloads.open:
+            with downloads:
+                _report(run, dataset)
+
+
+# Run and side panel
+
+
+def _run(dataset_id: str, dataset: LoadedDataset, ruleset: Ruleset) -> CleanRun:
+    cleaner = cache.cleaner(dataset_id, dataset.df)
+    with st.spinner("Cleaning…", show_time=True):
+        return cleaner.run(ruleset, state.get_clean_domain(), state.get_clean_decisions())
+
+
+def _summary(run: CleanRun, dataset: LoadedDataset) -> None:
+    """Rows, columns, steps applied and cells changed (2 x 2)."""
+    rows_before = len(dataset.df)
+    applied = sum(s.applied for s in run.steps)
+    dropped = run.df.shape[1] - dataset.n_cols
+    with st.container(key="headline"):
+        rows, columns = st.columns(2)
+        findings, cells = st.columns(2)
+    rows.metric(
+        "Rows", f"{len(run.df):,}", delta=f"{len(run.df) - rows_before:,}" if run.rows_dropped
+        else None, delta_color="off", icon=":material/table_rows:", border=True,
+    )  # fmt: skip
+    columns.metric(
+        "Columns", run.df.shape[1], delta=dropped or None, delta_color="off",
+        icon=":material/view_column:", border=True,
+    )  # fmt: skip
+    # Short values and labels, no help icon: four metrics fit in a third of a 1280 px window.
+    findings.metric(
+        "Applied", f"{applied}/{len(run.steps)}", icon=":material/checklist:", border=True
+    )
+    cells.metric("Changed", f"{run.cells_changed:,}", icon=":material/edit:", border=True)
+
+
+def _actions(run: CleanRun, dataset: LoadedDataset) -> None:
+    """Use or export the clean dataset, or forget the user's decisions, at full width."""
+    applied = sum(s.applied for s in run.steps)
+    st.button(
+        "Use the clean dataset", type="primary", icon=":material/done_all:",
+        disabled=applied == 0, on_click=_use_clean, args=(run, dataset), width="stretch",
+        help="Keep the result as another dataset in memory and make it the active one. The "
+        "original stays: switch back to it in the sidebar.",
+    )  # fmt: skip
+    if st.button(
+        "Export clean dataset", icon=":material/download:", disabled=applied == 0,
+        width="stretch", help="Download the result as a file, to work with it later.",
+    ):  # fmt: skip
+        saved = _saved_report(run, dataset, EXPORTED)
+        sidebar.export_dialog(
+            _clean_dataset(run, dataset), "clean", partial(cache.save_report, saved)
+        )
+    decided = len(state.get_clean_decisions())
+    st.button(
+        {0: "No decisions of yours", 1: "Forget my decision"}.get(
+            decided, f"Forget my {decided} decisions"
+        ),
+        icon=":material/undo:", disabled=not decided, on_click=state.clear_clean_decisions,
+        width="stretch",
+    )  # fmt: skip
+
+
+def _use_clean(run: CleanRun, dataset: LoadedDataset) -> None:
+    """Keep the clean dataset in the library and make it the active one (a callback).
+
+    Its id is the key of the run's last state: the same steps on the same data give the same
+    id, so using it twice does not keep it twice. Its report goes to the history.
+    """
+    cache.save_report(_saved_report(run, dataset, USED))
+    clean, schema = prepare_dataset(_clean_dataset(run, dataset))
+    cache.keep_dataset(run.key, clean, schema)
+    state.switch_dataset(clean, run.key, schema)
+    st.toast(f"Now using {clean.name}.", icon=":material/done_all:")
+
+
+def _saved_report(run: CleanRun, dataset: LoadedDataset, action: str) -> SavedReport:
+    """The report of ``run`` as an entry of the history, saved now for ``action``."""
+    return SavedReport(run.key, dataset.name, datetime.now(), (action,), report.build(run))
+
+
+def _clean_dataset(run: CleanRun, dataset: LoadedDataset) -> LoadedDataset:
+    """The result of ``run`` as a dataset: the original's name with "(clean)", same format."""
+    applied = sum(s.applied for s in run.steps)
+    return LoadedDataset(
+        run.df,
+        f"{dataset.name} (clean)",
+        dataset.format,
+        {**dataset.details, "Cleaned": f"ruleset {run.ruleset}, {applied} steps applied"},
+    )
+
+
+# Steps
+
+
+def _steps(run: CleanRun, ruleset: Ruleset) -> None:
+    """The general rules of ``ruleset`` and what each decided, then every finding by stage,
+    in the order the engine went through them."""
+    if not run.steps and not ruleset.rules:
+        st.success("Nothing to clean: no detector found anything.")
+        return
+    shown = state.kept_widget(
+        st.segmented_control, "Show", _FILTERS, key=state.widget_key("clean_filter"),
+        default=_FILTERS[0], required=True, label_visibility="collapsed",
+    )  # fmt: skip
+    keep = {
+        "All": lambda s: True,
+        "Applied": lambda s: s.applied,
+        "Decided by you": lambda s: s.decided_by == BY_USER,
+    }[shown or _FILTERS[0]]
+    numbers: dict[str, int] = {}
+    for n, rule in enumerate(ruleset.rules, 1):
+        numbers.setdefault(rule.text, n)
+    any_shown = False
+    if shown != "Decided by you":
+        rules = [
+            (n, rule, decided)
+            for n, (rule, decided) in enumerate(steps_by_rule(ruleset, run.steps), 1)
+            if shown != "Applied" or any(s.applied for s in decided)
+        ]
+        if rules:
+            any_shown = True
+            st.subheader("General rules", anchor=False)
+            for number, rule, decided in rules:
+                _rule(number, rule, decided)
+    for stage, _ in STAGES:
+        steps = [s for s in run.steps if s.stage == stage and keep(s)]
+        if not steps:
+            continue
+        any_shown = True
+        st.subheader(STAGE_TITLES[stage], anchor=False)
+        for step in steps:
+            _step(step, numbers)
+    if not any_shown:
+        st.info("No step matches this filter.")
+
+
+def _rule(number: int, rule: Rule, decided: tuple[Step, ...]) -> None:
+    """One general rule as an expander: its sentence and how many findings it applied to in
+    the header; inside, its reason and those findings, each with what was done."""
+    applied = sum(s.applied for s in decided)
+    if not decided:
+        tag = ":gray-badge[No match]"
+    elif applied:
+        tag = f":green-badge[Applied to {applied}]"
+    else:
+        tag = ":gray-badge[Not applied]"
+    label = f"**{text.md(rule.text)}** {tag} :blue-badge[Rule {number}]"
+    with st.expander(label, key=state.widget_key(f"clean_rule_step_{number}")):
+        if rule.why:
+            st.markdown(f":material/info: {text.md(rule.why)}")
+        if not decided:
+            st.markdown("No finding of this dataset matches it.")
+            return
+        lines = []
+        for step in decided:
+            finding = step.finding
+            done = (
+                "applied"
+                if step.applied
+                else (
+                    "blocked by the ruleset's limits"
+                    if step.decided_by == BY_LIMIT
+                    else "not applied"
+                )
+            )
+            lines.append(f"- {text.md(finding.title)}: {finding.affected:,} {finding.unit}, {done}")
+        st.markdown("\n".join(lines))
+
+
+def _step(step: Step, numbers: dict[str, int]) -> None:
+    """One finding as an expander: title and tags in the header; inside, the short reason,
+    who decided and why, and the selector of the action.
+
+    Its content is always drawn, not only while open (``on_change="rerun"``): a lazy expander
+    reruns the page on every click and its content arrives in jumps. The content is light, and
+    the ``key`` keeps the expander open when a decision changes the tags in its header.
+    """
+    finding = step.finding
+    who, color = _DECIDED_BY[step.decided_by]
+    if step.decided_by == BY_RULE and step.rule in numbers:
+        who = f"Rule {numbers[step.rule]}"
+    done = ":green-badge[Applied]" if step.applied else ":gray-badge[Not applied]"
+    label = f"**{text.md(finding.title)}** {done} :{color}-badge[{text.md(who)}]"
+    with st.expander(label, key=state.widget_key(f"clean_step_{finding.key}")):
+        about, decide = st.columns([3, 2], vertical_alignment="center")
+    # Body text, not captions: captions are small and grey, hard to read in a list of steps.
+    with about:
+        st.markdown(f"**{finding.affected:,} {finding.unit}.** {text.md(finding.reason)}")
+        if step.rule:
+            st.markdown(f":material/rule: {text.md(step.rule)}")
+        if step.why:
+            st.markdown(f":material/info: {text.md(step.why)}")
+    with decide, st.container(horizontal=True, vertical_alignment="center", gap="small"):
+        _action(step)
+
+
+def _action(step: Step) -> None:
+    """Selector of the action of a finding and, at its right, the way back to the ruleset's
+    choice. Drawn inside a horizontal container."""
+    finding = step.finding
+    actions = list(finding.actions)
+    if len(actions) == 1:
+        return
+    labels = {c.action: c.label for c in finding.choices} | {SKIP: "Leave as it is"}
+    # The current action is part of the key: when a rule or the ruleset changes it, the
+    # selector is drawn again showing it, instead of keeping an old choice.
+    key = state.widget_key(f"clean_action_{finding.key}_{step.action}")
+    st.selectbox(
+        "Action", actions, index=actions.index(step.action), key=key,
+        format_func=labels.__getitem__, label_visibility="collapsed",
+        on_change=_decide, args=(finding.key, key), width=_ACTION_WIDTH,
+    )  # fmt: skip
+    if step.decided_by == BY_USER:
+        st.button(
+            "Back to the ruleset", key=state.widget_key(f"clean_reset_{finding.key}"),
+            icon=":material/undo:", type="tertiary",
+            on_click=state.set_clean_decision, args=(finding.key, None),
+            help="Forget your choice: the ruleset decides again.",
+        )  # fmt: skip
+
+
+def _decide(finding: str, key: str) -> None:
+    """Keep the action picked for ``finding`` as the user's decision (a callback)."""
+    state.set_clean_decision(finding, state.widget_value(key))
+
+
+# Report
+
+
+def _report(run: CleanRun, dataset: LoadedDataset) -> None:
+    """This run's report, then the history of saved reports."""
+    st.subheader("This run", anchor=False)
+    st.caption(
+        "The report says what was found, what was done, who "
+        "decided it and why, and how each column changed. It is for reviewing this result; to "
+        "clean other files the same way, use a ruleset."
+    )
+    _downloads(report.build(run), Path(dataset.name).stem, "current")
+    _history()
+
+
+def _downloads(data: dict, stem: str, key: str) -> None:
+    """The three download buttons of one report. Each file is written only when clicked."""
+    formats = (
+        ("Markdown", report.render_markdown, "md", "text/markdown"),
+        ("HTML", report.render_html, "html", "text/html"),
+        ("JSON", report.render_json, "json", "application/json"),
+    )
+    for where, (label, render, extension, mime) in zip(st.columns(3), formats, strict=True):
+        where.download_button(
+            label, partial(render, data), f"{stem}_cleaning.{extension}", mime,
+            key=f"clean_report_{key}_{extension}", icon=":material/download:",
+            on_click="ignore", width="stretch",
+        )  # fmt: skip
+
+
+def _history() -> None:
+    """Saved reports, newest first, each downloadable in any format and removable."""
+    saved = cache.saved_reports()
+    st.subheader(f"Saved reports ({len(saved)} of {_CFG.max_reports})", anchor=False)
+    st.caption(
+        "A report is saved when you use or export a clean dataset. The last "
+        f"{_CFG.max_reports} are kept: a new one removes the oldest."
+    )
+    if not saved:
+        st.info("No reports saved yet.", icon=":material/history:")
+        return
+    for entry in saved:
+        _saved(entry)
+    st.button(
+        "Delete all reports", icon=":material/delete_sweep:", type="tertiary",
+        on_click=cache.clear_reports, key="clean_reports_clear",
+    )  # fmt: skip
+
+
+def _saved(entry: SavedReport) -> None:
+    """One saved report: what was cleaned, when and how, its downloads and a delete button."""
+    summary = entry.summary
+    with style.card(f"clean_saved_{entry.id[:16]}"):
+        about, remove = st.columns([12, 1], vertical_alignment="center")
+        with about:
+            done = " and ".join(entry.actions)
+            st.markdown(
+                f"**{text.md(entry.dataset)}** · {entry.saved_at:%Y-%m-%d %H:%M} · "
+                f"ruleset {text.md(entry.ruleset)} · {done}"
+            )
+            st.caption(
+                f"{summary['rows_before']:,} → {summary['rows_after']:,} rows, "
+                f"{summary['columns_before']} → {summary['columns_after']} columns, "
+                f"{summary['applied']} of {summary['findings']} steps applied."
+            )
+        remove.button(
+            "", icon=":material/delete:", type="tertiary", help="Delete this report",
+            key=f"clean_saved_delete_{entry.id}", on_click=cache.forget_report,
+            args=(entry.id,),
+        )  # fmt: skip
+        stem = f"{Path(entry.dataset).stem}_{entry.saved_at:%Y%m%d_%H%M}"
+        _downloads(dict(entry.data), stem, f"saved_{entry.id}")

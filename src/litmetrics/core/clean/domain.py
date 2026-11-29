@@ -1,0 +1,193 @@
+"""Column rules (domain rules): what the user knows about a dataset (``edad between 0 120``).
+
+A column rule is an ``ops.Check`` on one column or between two (``fecha_baja >= fecha_alta``).
+Unlike general rules they name columns: they are saved in the ``column_rules`` of a ruleset
+(``ruleset.py``), and a ruleset used on another dataset keeps only those that dataset can check
+(``applicable``). The engine checks them in their own stage, just before outliers; values that
+break one are made missing unless the user picks another action for that rule (drop the rows,
+move the value to the limit, or only report).
+"""
+
+from collections.abc import Iterable
+from typing import Any
+
+import pandas as pd
+
+from litmetrics.core.clean import values as vals
+from litmetrics.core.clean.ops import CHECK_OPS, COMPARISONS, Check
+
+
+class DomainError(ValueError):
+    """A domain rule that cannot be checked. The message is shown as is."""
+
+
+def check_of(data: dict[str, Any]) -> Check:
+    """A ``Check`` from its dict form (``to_dict``). Lists become tuples.
+
+    Raises:
+        DomainError: An unknown operator, or a value of the wrong shape for it.
+    """
+    op = data.get("op")
+    if op not in CHECK_OPS:
+        raise DomainError(f"Unknown operator '{op}' ({', '.join(CHECK_OPS)}).")
+    value = data.get("value")
+    value = tuple(value) if isinstance(value, list) else value
+    other = data.get("other")
+    if other is not None and op not in COMPARISONS:
+        raise DomainError(f"'{op}' cannot compare two columns; use {', '.join(COMPARISONS)}.")
+    if other is None and op == "between" and not (isinstance(value, tuple) and len(value) == 2):
+        raise DomainError("'between' needs two values: [low, high].")
+    if other is None and op in ("in", "not_in") and not isinstance(value, tuple):
+        raise DomainError(f"'{op}' needs a list of values.")
+    return Check(str(data["column"]), op, value, other)
+
+
+def to_dict(check: Check) -> dict[str, Any]:
+    """``check`` in its JSON form (an item of a ruleset's ``column_rules``)."""
+    out: dict[str, Any] = {"column": check.column, "op": check.op}
+    if check.other is not None:
+        out["other"] = check.other
+    else:
+        out["value"] = list(check.value) if isinstance(check.value, tuple) else check.value
+    return out
+
+
+def problems(check: Check, df: pd.DataFrame) -> list[str]:
+    """Why ``check`` cannot be checked on ``df``: missing columns, mismatched types. [] if ok."""
+    found = []
+    for name in (check.column, check.other):
+        if name is not None and name not in df.columns:
+            found.append(f"'{name}' is not a column of this dataset.")
+    if found:
+        return found
+    column = df[check.column]
+    if check.other is not None:
+        other = df[check.other]
+        same = (vals.is_number(column) and vals.is_number(other)) or (
+            vals.is_date(column) and vals.is_date(other)
+        )
+        if not same:
+            found.append(f"'{check.column}' and '{check.other}' are not both numbers or dates.")
+    elif check.op in (*COMPARISONS[:4], "between") and not (
+        vals.is_number(column) or vals.is_date(column)
+    ):
+        found.append(f"'{check.column}' is not a number or a date: '{check.op}' needs one.")
+    elif check.op != "pattern" and (wrong := _value_problem(check, column)):
+        found.append(wrong)
+    return found
+
+
+def _value_problem(check: Check, column: pd.Series) -> str | None:
+    """Why the values of ``check`` do not fit ``column`` (a number for a number column, an ISO
+    date for a date column), or None. A rule written for another dataset may not fit."""
+    values = check.value if isinstance(check.value, tuple) else (check.value,)
+    if vals.is_number(column):
+        if not all(isinstance(v, int | float) and not isinstance(v, bool) for v in values):
+            return f"'{check.column}' holds numbers: '{check.op}' needs numbers."
+    elif vals.is_date(column):
+        for value in values:
+            try:
+                pd.Timestamp(str(value))
+            except ValueError:
+                return f"'{check.column}' holds dates: '{value}' is not one (use 2024-12-31)."
+    return None
+
+
+def applicable(
+    checks: Iterable[Check], df: pd.DataFrame
+) -> tuple[tuple[Check, ...], tuple[str, ...]]:
+    """The rules of ``checks`` that ``df`` can check, and why each other one is left out.
+
+    Returns:
+        (rules kept in their order, one message per rule left out naming it and the reason).
+    """
+    kept, left_out = [], []
+    for check in checks:
+        if found := problems(check, df):
+            left_out.append(f"{describe(check)}: {' '.join(found)}")
+        else:
+            kept.append(check)
+    return tuple(kept), tuple(left_out)
+
+
+def describe(check: Check) -> str:
+    """``check`` in one line, as the user wrote it: "edad between 0, 120"."""
+    fields = check_fields(check)
+    target = fields["other"] if check.other is not None else fields["value"]
+    return f"{check.column} {check.op} {target}"
+
+
+# What the user types in a table of rules: one row per rule, the value as text.
+
+
+def check_from_text(
+    column: str, op: str, value: str | None, other: str | None, df: pd.DataFrame
+) -> Check:
+    """The rule of one row of the editor: the value as typed, read for the column's type.
+
+    ``between`` takes "low, high"; ``in`` / ``not_in`` a list separated by commas; ``pattern``
+    the text as is. Numbers are read in number columns; dates stay ISO text (read when
+    checked). With ``other`` (a column) the value is ignored.
+
+    Raises:
+        DomainError: The row is incomplete, a value does not fit, or ``problems`` finds one.
+    """
+    if not column or not op:
+        raise DomainError("Pick a column and an operator.")
+    other = other or None
+    text = (value or "").strip()
+    if other is None and not text:
+        raise DomainError(f"'{column} {op}' needs a value or another column.")
+    parsed: Any = None
+    if other is None and column in df.columns:
+        read = _reader(df[column], op)
+        if op == "between":
+            parts = [p.strip() for p in text.split(",")]
+            if len(parts) != 2:
+                raise DomainError("'between' takes two values: low, high.")
+            parsed = tuple(read(p) for p in parts)
+        elif op in ("in", "not_in"):
+            parsed = tuple(read(p.strip()) for p in text.split(",") if p.strip())
+        else:
+            parsed = read(text)
+    check = check_of({"column": column, "op": op, "value": parsed, "other": other})
+    if found := problems(check, df):
+        raise DomainError(" ".join(found))
+    return check
+
+
+def _reader(column: pd.Series, op: str) -> Any:
+    """How to read one typed value for ``column``: a number, an ISO date or text."""
+    if op == "pattern":
+        return str
+
+    def read(text: str) -> Any:
+        if vals.is_number(column):
+            try:
+                return float(text)
+            except ValueError:
+                raise DomainError(f"'{text}' is not a number.") from None
+        if vals.is_date(column):
+            try:
+                return pd.Timestamp(text).strftime("%Y-%m-%d")
+            except ValueError:
+                raise DomainError(f"'{text}' is not a date (use 2024-12-31).") from None
+        return text
+
+    return read
+
+
+def check_fields(check: Check) -> dict[str, Any]:
+    """The row of the editor for ``check``: column, op, value as text, other."""
+    value = check.value
+    if isinstance(value, tuple):
+        shown = ", ".join(_shown(v) for v in value)
+    else:
+        shown = "" if value is None else _shown(value)
+    return {"column": check.column, "op": check.op, "value": shown, "other": check.other}
+
+
+def _shown(value: object) -> str:
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)

@@ -165,3 +165,21 @@ class VisualizeConfig:
     # Timings of the chart data and option under its table, for development only: set the
     # environment variable ``LITMETRICS_DEV=1`` before starting the app.
     show_timings: bool = os.environ.get("LITMETRICS_DEV") == "1"
+
+
+@dataclass(frozen=True)
+class CleanConfig:
+    """Settings of the cleaning engine (``core/clean``)."""
+
+    # Folder of the rulesets the user saves (JSON), next to the built-in "standard" one. The
+    # environment variable ``LITMETRICS_RULESETS`` names another (the acceptance tests use it).
+    rulesets_dir: str = os.environ.get("LITMETRICS_RULESETS", "~/.litmetrics/rulesets")
+    # States kept in memory per dataset: one per applied operation of the recent runs. They
+    # share unchanged columns (copy-on-write), so each costs about the columns it changed.
+    max_checkpoints: int = 256
+    # Datasets with a cleaner kept (``ui/cache.cleaner``): its checkpoints make changing a
+    # decision fast, and each holds the states of its recent runs.
+    max_cleaners: int = 3
+    # Cleaning reports kept in the history (Cleaning page, Report tab). A new one pushes the
+    # oldest out.
+    max_reports: int = 5

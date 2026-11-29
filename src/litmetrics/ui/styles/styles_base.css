@@ -26,14 +26,6 @@ a[data-testid="stTopNavLink"]:hover {
   background-color: var(--lm-accent-soft);
 }
 
-/* ---------- Page header (style.page_header) -----------------------------------------------
- * Title and subtitle separated from the content by a divider. The theme sets the size of h1,
- * not its tracking or the gap under it.
- */
-.st-key-page_header [data-testid="stCaptionContainer"] {
-  color: var(--lm-text-muted);
-}
-
 /* ---------- Keyboard focus ----------------------------------------------------------------
  * Streamlit draws focus on inputs (accent border) but not on every control. A ring in the
  * focus color (3:1 against the page in both modes) on anything reachable with Tab.
@@ -128,4 +120,98 @@ a[data-testid="stPageLink-NavLink"]:hover {
 [class*="st-key-viz_range_ends_"] [data-testid="stNumberInputStepUp"],
 [class*="st-key-viz_range_ends_"] [data-testid="stNumberInputStepDown"] {
   display: none;
+}
+
+/* ---------- Side panel of Cleaning --------------------------------------------------------
+ * The panel (st.container(key="clean_side")) stays in view while the steps scroll: its column
+ * stretches to the height of the row, and the wrapper Streamlit puts around the keyed
+ * container sticks under the top navigation, with a scroll of its own when it is taller than
+ * the window.
+ */
+[data-testid="stColumn"]:has(.st-key-clean_side) {
+  align-self: stretch;
+}
+
+[data-testid="stColumn"]:has(.st-key-clean_side) > [data-testid="stVerticalBlock"] {
+  height: 100%;
+}
+
+[data-testid="stLayoutWrapper"]:has(> .st-key-clean_side) {
+  position: sticky;
+  top: 64px;
+  /* Down to the bottom of the window, less the page's bottom padding (28 px, Streamlit's):
+   * at the end of the page the column ends above that padding, and the panel, this tall,
+   * still starts at ``top``, under the navigation. */
+  max-height: calc(100vh - 64px - 28px);
+  overflow-y: auto;
+  /* Room for the scrollbar on the right: an overlay one (Firefox on Linux, macOS) would
+   * cover the controls aligned to the right edge (Edited, the "..." menu, Edit). */
+  padding-right: 12px;
+  scrollbar-width: thin;
+}
+
+/* Compact headline metrics of the panel: one padding (not ours plus the one Streamlit puts
+ * inside the border), a smaller value, and the delta on the value's line instead of a row of
+ * its own, so the four cards take about half the height. */
+.st-key-clean_side .st-key-headline div[data-testid="stMetric"] {
+  padding: 0;
+}
+
+.st-key-clean_side .st-key-headline div[data-testid="stMetric"] > div {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 6px;
+  padding: 8px 10px;
+}
+
+.st-key-clean_side .st-key-headline label[data-testid="stMetricLabel"] {
+  grid-column: 1 / -1;
+}
+
+.st-key-clean_side .st-key-headline div[data-testid="stMetricValue"] {
+  font-size: 1.125rem;
+  padding-bottom: 0;
+}
+
+.st-key-clean_side .st-key-headline div[data-testid="stMetric"] > div > div:has([data-testid="stMetricDelta"]) {
+  padding-bottom: 0;
+}
+
+/* Ruleset of the Cleaning panel: the "..." menu without the chevron of a popover, Edit
+ * links in the accent color, and compact rule cards (general and column rules) whose
+ * condition reads as plain mono text. */
+.st-key-clean_ruleset_menu [data-testid="stPopoverButton"] > div > div:last-child:not(:first-child) {
+  display: none;
+}
+
+.st-key-clean_rules_edit button,
+.st-key-clean_rules_edit button p,
+.st-key-clean_column_rules_edit button,
+.st-key-clean_column_rules_edit button p {
+  color: var(--lm-accent-text);
+}
+
+[class*="st-key-clean_general_rule_"],
+[class*="st-key-clean_column_rule_"] {
+  padding: 8px 12px;
+}
+
+/* A general rule is a horizontal block, which scrolls (overflow: auto) and whose text sticks
+ * out a few pixels at the bottom: without this it shows a scrollbar the column rules do not. */
+[class*="st-key-clean_general_rule_"] {
+  overflow: visible;
+}
+
+[class*="st-key-clean_general_rule_"] code,
+[class*="st-key-clean_column_rule_"] code {
+  padding: 0;
+  background: none;
+  color: var(--lm-text-muted);
+}
+
+/* The body of the "..." menu (found by the uploader it holds, its key does not reach the
+ * body): as wide as the panel, not the 708 px a stretching uploader asks for. */
+[data-testid="stPopoverBody"]:has(.st-key-clean_ruleset_upload) {
+  width: 320px;
 }

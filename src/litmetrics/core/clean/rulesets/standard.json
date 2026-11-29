@@ -1,0 +1,24 @@
+{
+  "format": "litmetrics-ruleset",
+  "version": 1,
+  "name": "standard",
+  "description": "Safe fixes only. Missing values and outliers are left to you.",
+  "limits": {
+    "max_rows_dropped": 0.1,
+    "max_cells_changed": 0.3
+  },
+  "rules": [
+    {
+      "subject": "negatives",
+      "when": {
+        "measure": "column_share",
+        "op": ">",
+        "value": 0.02
+      },
+      "action": "skip",
+      "scope": "all",
+      "why": "More than 2 % negative: the column can be negative (a balance), not a typo."
+    }
+  ],
+  "column_rules": []
+}
