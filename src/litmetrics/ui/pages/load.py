@@ -33,15 +33,15 @@ from litmetrics.config import LoadConfig
 from litmetrics.core.io import formats
 from litmetrics.core.io.base import LoadedDataset, ReadError, Source
 from litmetrics.core.io.library import LibraryEntry
-from litmetrics.ui import cache, reading, state, style, tables, text
+from litmetrics.ui import cache, reading, state, tables, text
 
 
 def load_page() -> None:
     """Entry point registered in app.py."""
     names = " or ".join(fmt.name for fmt in formats.FORMATS)
-    style.page_header("Load data", f"Upload a {names} file. How to read it is detected for you.")
     uploaded = st.file_uploader(
-        "Upload a file", type=list(formats.extensions()), label_visibility="collapsed"
+        f"Upload a {names} file. How to read it is detected for you.",
+        type=list(formats.extensions()),
     )
     if uploaded is not None:
         _load(uploaded)

@@ -49,7 +49,6 @@ _MISSING_CHART_HEIGHT = "300px"
 
 def profile_page() -> None:
     """Entry point registered in app.py."""
-    style.page_header("Profile", "An overall description of the data.")
     dataset = state.get_dataset()
     dataset_id = state.get_dataset_id()
     if dataset is None or dataset_id is None:

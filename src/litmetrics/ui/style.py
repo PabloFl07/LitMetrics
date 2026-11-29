@@ -1,5 +1,5 @@
 """Look of the app beyond the theme: the stylesheet of the style variant, the CSS variables
-derived from the theme, and the markup shared by every page (header, cards).
+derived from the theme, and the markup shared by every page (cards).
 
 Colors, fonts and radii live in the theme file of the variant (``ui/themes/``). The
 stylesheet only adds what the theme cannot set, using the ``--lm-*`` variables written by
@@ -59,13 +59,6 @@ def apply() -> None:
     css = "\n".join(_css(path) for path in stylesheets(variant()))
     # A <style>-only st.html takes no space on the page.
     st.html(f"<style>{theme.css_variables()}\n{css}</style>")
-
-
-def page_header(title: str, subtitle: str) -> None:
-    """Title and one-line subtitle at the top of a page, styled by ``.st-key-page_header``."""
-    with st.container(key="page_header", gap="xsmall"):
-        st.title(title, anchor=False)
-        st.caption(subtitle)
 
 
 def card(name: str) -> DeltaGenerator:

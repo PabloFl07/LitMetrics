@@ -36,19 +36,6 @@ a[data-testid="stTopNavLink"][aria-current="page"] {
   font-weight: 600;
 }
 
-/* ---------- Page header (style.page_header) -----------------------------------------------
- * Title and subtitle straight on the canvas, no divider: the cards below already separate
- * the content. The theme sets the size of h1, not its tracking or the gap under it.
- */
-.st-key-page_header {
-  padding-bottom: 4px;
-  margin-bottom: 8px;
-}
-
-.st-key-page_header h1 {
-  letter-spacing: -0.02em;
-}
-
 /* ---------- Metrics: KPI cards -------------------------------------------------------------
  * The theme sets size and weight of the value, not its font: numbers in the mono font with
  * tabular figures, so columns of KPIs line up. Small uppercase label above.

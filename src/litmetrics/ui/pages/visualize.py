@@ -31,7 +31,7 @@ import streamlit as st
 from litmetrics.config import VisualizeConfig
 from litmetrics.core import visualize as viz
 from litmetrics.core.schema import drop_columns
-from litmetrics.ui import cache, echarts, skip, state, style, text, theme
+from litmetrics.ui import cache, echarts, skip, state, text, theme
 from litmetrics.ui import chart_style as look
 
 _KIND_LABELS = {
@@ -143,10 +143,6 @@ def _reset(kind: viz.ChartKind) -> None:
 
 def visualize_page() -> None:
     """Entry point registered in app.py."""
-    style.page_header(
-        "Visualization",
-        "Build a chart: pick its kind, its columns, the rows it uses and its look.",
-    )
     if state.get_dataset() is None or state.get_dataset_id() is None:
         st.info("Load a file in the Load page to draw charts.", icon=":material/upload_file:")
         return
