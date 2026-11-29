@@ -26,6 +26,22 @@ def md(name: object) -> str:
     return _MARKDOWN_SPECIAL.sub(r"\\\1", str(name))
 
 
+def md_bold(message: str, parts: tuple[str, ...]) -> str:
+    """``message`` as Markdown shown as written (``md``), with each of ``parts`` in bold.
+
+    A part is bold only as a whole word or number: "0" in "Outside 0 to 5500" bolds the first
+    "0", not the zeros of 5500. A dot after a part still ends it ("to 5523.17. More").
+    """
+    if not parts:
+        return md(message)
+    # Longest first: "12.5" is tried before "12".
+    words = "|".join(re.escape(p) for p in sorted(parts, key=len, reverse=True))
+    pattern = re.compile(rf"(?<![\w.])({words})(?![\w]|\.\w)")
+    pieces = pattern.split(message)
+    # split() puts the matched parts at the odd positions.
+    return "".join(f"**{md(p)}**" if i % 2 else md(p) for i, p in enumerate(pieces) if p)
+
+
 def code(name: object) -> str:
     """``name`` as inline code, shown exactly as written even when it holds backticks.
 

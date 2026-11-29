@@ -18,6 +18,8 @@ from litmetrics.ui import theme
 
 # Folder with the stylesheets of every style variant.
 _STYLES = Path(__file__).parent / "styles"
+# Rules of the Cleaning page, loaded by every variant (standalone ones too).
+_CLEAN = _STYLES / "styles_clean.css"
 
 
 def variant() -> int:
@@ -37,13 +39,15 @@ def stylesheet(number: int) -> Path:
 
 def stylesheets(number: int) -> tuple[Path, ...]:
     """Stylesheets of variant ``number``, in the order they are loaded: the shared rules
-    (``styles_base.css``) and then the variant's own, which win on equal selectors.
-    Variants in ``StyleConfig.standalone_variants`` load only their own.
+    (``styles_base.css``), the rules of the Cleaning page (``styles_clean.css``) and then the
+    variant's own, which win on equal selectors. Variants in
+    ``StyleConfig.standalone_variants`` skip ``styles_base.css``; every variant loads
+    ``styles_clean.css``, so the Cleaning page has one copy of its rules.
     """
     own = stylesheet(number)
     if number in StyleConfig.standalone_variants and own.name != "styles.css":
-        return (own,)
-    return (_STYLES / "styles_base.css", own)
+        return (_CLEAN, own)
+    return (_STYLES / "styles_base.css", _CLEAN, own)
 
 
 @cache

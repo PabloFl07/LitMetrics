@@ -40,14 +40,34 @@ def test_shared_variants_load_the_base_first(number):
 
 
 @pytest.mark.parametrize("number", StyleConfig.standalone_variants)
-def test_standalone_variants_load_only_their_own(number):
-    """Standalone variants load only their own stylesheet.
+def test_standalone_variants_skip_the_base(number):
+    """Standalone variants load the Cleaning rules and their own stylesheet, not the base.
 
-    Case: the base rules leak into a variant designed without them.
+    Case: the base rules leak into a variant designed without them, or the Cleaning page
+    loses its layout (sticky panel, step headers) in a standalone variant.
     Affects: ui/style.py (stylesheets), config.py (StyleConfig.standalone_variants)
     How: lists the stylesheets of each standalone variant.
     """
-    assert [p.name for p in style.stylesheets(number)] == [f"styles_{number}.css"]
+    names = [p.name for p in style.stylesheets(number)]
+    assert names == ["styles_clean.css", f"styles_{number}.css"]
+
+
+@pytest.mark.parametrize("number", [*SHARED, *StyleConfig.standalone_variants])
+def test_no_stylesheet_repeats_a_cleaning_rule(number):
+    """The rules of the Cleaning page live only in ``styles_clean.css``.
+
+    Case: a Cleaning rule copied into the base or into a variant (as variant 4 once had to,
+    being standalone) is later changed in one copy only, and the variants drift apart.
+    Affects: ui/style.py (stylesheets), ui/styles/styles_clean.css and every other stylesheet
+    How: compares the top-level rules of ``styles_clean.css`` with those of every other
+    stylesheet the variant loads.
+    """
+    paths = style.stylesheets(number)
+    clean = next(p for p in paths if p.name == "styles_clean.css")
+    shared = _rules(clean.read_text(encoding="utf-8"))
+    for path in paths:
+        if path != clean:
+            assert not shared & _rules(path.read_text(encoding="utf-8")), path.name
 
 
 @pytest.mark.parametrize("number", SHARED)

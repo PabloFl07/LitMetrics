@@ -78,6 +78,7 @@ src/litmetrics/
     themes/         theme_<n>.toml: Streamlit theme of each style variant (docs/styling.md)
     styles/         Stylesheets of the style variants (docs/styling.md):
       styles_base.css Rules shared by style variants 0-3, loaded before the variant's own
+      styles_clean.css Rules of the Cleaning page, loaded by every variant (4 too)
       styles.css      CSS of style variant 0; styles_<n>.css of variant n
     pages/          One module per page; a large page is a package (profile/: page.py, columns_tab.py,
                     shared.py; clean/: page.py, ruleset_panel.py, rules_editor.py,
