@@ -130,7 +130,7 @@ All in `src/litmetrics/ui/styles/`. `style.apply()` reads each file once per pro
 (`style._css`, cached) and injects them after the variables, in this order:
 
 1. `styles_base.css`: rules every one of variants 0 to 3 writes the same way (top navigation,
-   page header, focus rings, KPI cards, cards, tabs, buttons, file uploader, expanders, numbers
+   focus rings, KPI cards, cards, tabs, buttons, file uploader, expanders, numbers
    in widgets).
 2. The variant's own stylesheet: only what it does differently. With the same selector, it wins
    over the base.
@@ -156,12 +156,15 @@ Variants in `StyleConfig.standalone_variants` (4) load only their own stylesheet
 
 | Selector | Element | Drawn by |
 | --- | --- | --- |
-| `.st-key-page_header` | Title and subtitle of every page | `style.page_header` |
 | `[class*="st-key-card_"]` | Bordered card containers | `style.card(name)` |
-| `.st-key-headline` | Row of metrics shown as KPI cards | Load and Profile pages |
+| `.st-key-headline` | Row of metrics shown as KPI cards | Load, Profiling and Cleaning pages |
 | `.st-key-inspector` | Column inspector of Profile | Profile page |
 | `[class*="st-key-measure_card_"]` | Measure groups of the inspector | Profile page |
 | `[class*="st-key-viz_range_ends_"]` | "From" / "To" of a range filter, without +/- | Visualization page |
+| `.st-key-clean_side` | Side panel kept in view while the steps scroll (its column and the `stLayoutWrapper` around it), with room on the right for its scrollbar; its `.st-key-headline` cards are compact, with the delta beside the value | Cleaning page |
+| `.st-key-clean_ruleset_menu` | "..." menu of the ruleset (Load, Save as, Download): a popover without its chevron; its body, found by `.st-key-clean_ruleset_upload`, is 320 px wide | Cleaning page |
+| `.st-key-clean_rules_edit` | Edit button of the general rules, in the accent color | Cleaning page |
+| `[class*="st-key-clean_general_rule_"]` | Card of one general rule: compact, its condition as plain mono text | Cleaning page |
 
 Renaming one of these keys in a page breaks its style silently: search the stylesheets first.
 
@@ -170,7 +173,7 @@ Renaming one of these keys in a page breaks its style silently: search the style
 By `data-testid`: `stHeader`, `stTopNavLink`, `stMetric`, `stMetricLabel`, `stMetricValue`,
 `stTabs`, `stDataFrame`, `stExpander`, `stForm`, `stFileUploaderDropzone`,
 `stCaptionContainer`, `stMarkdownBadge`, `stNumberInputField`, `stNumberInputStepUp`,
-`stNumberInputStepDown`, `stSliderThumbValue`.
+`stNumberInputStepDown`, `stSliderThumbValue`, `stColumn`, `stVerticalBlock`, `stLayoutWrapper`.
 
 These are not a public API. After upgrading Streamlit, run the browser check of the `verify`
 skill and look at every variant.

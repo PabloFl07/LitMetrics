@@ -70,16 +70,18 @@ src/litmetrics/
     chart_style.py  Visualization look: StyleSpec, build_option(ChartData, style) -> option,
                     palettes from the theme, style as JSON. Plain dicts, like charts.py
     skip.py         "Skip columns" selector shared by Profile and Visualization
+    file_name.py    "File name" field of a download (extension of the format always added)
     echarts.py      The only module importing streamlit_echarts: ``echarts.show`` draws themed charts
     theme.py        Reads the theme (both modes): CSS variables --lm-* and chart colors
-    style.py        Injects the variant stylesheet, page header and cards (``style.card``)
+    style.py        Injects the variant stylesheet, and cards (``style.card``)
     tables.py       Rows prepared for ``st.dataframe`` (``tables.for_display`` for previews)
     themes/         theme_<n>.toml: Streamlit theme of each style variant (docs/styling.md)
     styles/         Stylesheets of the style variants (docs/styling.md):
       styles_base.css Rules shared by style variants 0-3, loaded before the variant's own
       styles.css      CSS of style variant 0; styles_<n>.css of variant n
     pages/          One module per page; a large page is a package (profile/: page.py, columns_tab.py,
-                    shared.py) whose __init__ exports the entry point
+                    shared.py; clean/: page.py, ruleset_panel.py, rules_editor.py,
+                    column_rules.py) whose __init__ exports the entry point
 tests/            Levels and rules in "Tests" below
   conftest.py       Shared fixtures; marks each test with the level of its folder
   fixtures/         Test subjects: samples.py (named data), files.py (file bytes per format),
@@ -128,7 +130,8 @@ drafts/           Design notes and plans (Spanish). Intent, not truth: the code 
   stylesheets (`ui/styles/styles.css`, `ui/styles/styles_<n>.css`) only add what the theme
   cannot set, use colors only through `var(--lm-*)` (from `ui/theme.py`), target our elements
   by `key` (`.st-key-<key>`) and Streamlit ones by `data-testid` / ARIA, never by
-  `.st-emotion-cache-*` classes. Every page starts with `style.page_header(title, subtitle)`. See docs/styling.md.
+  `.st-emotion-cache-*` classes. Pages have no title: the top navigation names them. See
+  docs/styling.md.
 - Charts are drawn with `echarts.show(option, key=..., height=...)`; builders take their colors
   as `theme.chart_colors()`, never hex literals.
 - Charts use [streamlit-echarts](https://github.com/andfanilo/streamlit-echarts) 0.7: any
