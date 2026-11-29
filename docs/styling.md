@@ -17,7 +17,8 @@ uv run litmetrics --style <n>
 app.py ──► style.apply()   (every rerun, before the page draws anything)
               │
               ├── theme.css_variables()  ──► :root { --lm-*: light-dark(<light>, <dark>) }
-              └── style.stylesheets(n)   ──► ui/styles/styles_base.css + the variant's own
+              └── style.stylesheets(n)   ──► ui/styles/styles_base.css + styles_clean.css
+                                             + the variant's own
               │
               ▼
         one <style> block through st.html
@@ -44,6 +45,8 @@ A variant is a theme file plus a stylesheet with the same number.
 | 2 | Graphite Blue: dense and flat, hairlines | `theme_2.toml` | `styles_2.css` | yes |
 | 3 | Canvas Navy: BI canvas, white cards on a gray page | `theme_3.toml` | `styles_3.css` | yes |
 | 4 | The original LitMetrics look (Inter), kept as it was | `theme_4.toml` | `styles_4.css` | no |
+
+Every variant also loads `styles_clean.css`, the rules of the Cleaning page (below).
 
 Pick one:
 
@@ -135,7 +138,11 @@ All in `src/litmetrics/ui/styles/`. `style.apply()` reads each file once per pro
 2. The variant's own stylesheet: only what it does differently. With the same selector, it wins
    over the base.
 
-Variants in `StyleConfig.standalone_variants` (4) load only their own stylesheet.
+Variants in `StyleConfig.standalone_variants` (4) skip `styles_base.css`.
+
+Every variant, standalone ones too, loads `styles_clean.css` (the Cleaning page) after the
+base and before its own stylesheet, so the page has one copy of its rules
+(`test_no_stylesheet_repeats_a_cleaning_rule`).
 
 ### Rules
 
@@ -144,13 +151,32 @@ Variants in `StyleConfig.standalone_variants` (4) load only their own stylesheet
   the theme or switch with the mode. (Variant 4 predates this and uses neutral translucent grays.)
 - Our elements by key: `st.container(key="x")` gets the class `.st-key-x`.
 - Streamlit elements by `data-testid` or ARIA attributes. Never `.st-emotion-cache-*` or `css-*`
-  classes (they change on every release), never DOM depth.
+  classes (they change on every release), never DOM depth, except the few listed in
+  "DOM depth" below.
 - No `!important`.
 - Spacing in multiples of 4 px.
 - A rule that is the same in variants 0 to 3 goes in `styles_base.css` only
   (`test_variants_do_not_repeat_a_shared_rule`).
 - No `backdrop-filter` on the header: it is opaque in every theme, so a blur does nothing
   (`test_no_variant_uses_the_header_blur`).
+
+### DOM depth
+
+Some parts of Streamlit's widgets have no `data-testid`, no ARIA role and no key of ours: the
+only way to reach them is through their position under an element that has one. These are
+the only selectors allowed to depend on DOM depth. All are in `styles_clean.css`. They break
+silently when Streamlit changes its markup: check each one after upgrading (browser check of
+the `verify` skill, Cleaning page).
+
+| Selector | Reaches | Why there is no other way |
+| --- | --- | --- |
+| `[data-testid="stColumn"]:has(...) > [data-testid="stVerticalBlock"]` | Block inside the side panel's column | Direct child only, so the rule does not reach nested blocks |
+| `div[data-testid="stMetric"] > div`, `> div > div:has([data-testid="stMetricDelta"])` | Inner box of a metric and the row of its delta | Neither has a test id |
+| `[data-testid="stPopoverButton"] > div > div:last-child:not(:first-child)` | Chevron of the ruleset's "..." popover | `st.popover` has no option to hide it, and the icon has no test id |
+| `summary > span`, `summary > span > div`, `summary p > strong`, `summary p > strong > span` | Label of a step's expander: its wrappers, the title and the cell count inside it | The label is Markdown in wrappers with no test id; `strong` and `span` are the Markdown we write |
+| `div:has(> input)`, `div:has(> input) > button` | Box and clear button of the compact action selector | The selectbox's inner box has no test id |
+
+A new selector of this kind goes in this table, with what it reaches and why.
 
 ### Keys we style
 
@@ -163,8 +189,11 @@ Variants in `StyleConfig.standalone_variants` (4) load only their own stylesheet
 | `[class*="st-key-viz_range_ends_"]` | "From" / "To" of a range filter, without +/- | Visualization page |
 | `.st-key-clean_side` | Side panel kept in view while the steps scroll (its column and the `stLayoutWrapper` around it), with room on the right for its scrollbar; its `.st-key-headline` cards are compact, with the delta beside the value | Cleaning page |
 | `.st-key-clean_ruleset_menu` | "..." menu of the ruleset (Load, Save as, Download): a popover without its chevron; its body, found by `.st-key-clean_ruleset_upload`, is 320 px wide | Cleaning page |
-| `.st-key-clean_rules_edit` | Edit button of the general rules, in the accent color | Cleaning page |
+| `.st-key-clean_rules_edit`, `.st-key-clean_column_rules_edit` | Edit buttons of the general and the column rules, in the accent color | Cleaning page |
 | `[class*="st-key-clean_general_rule_"]` | Card of one general rule: compact, its condition as plain mono text | Cleaning page |
+| `[class*="st-key-clean_column_rule_"]` | Card of one column rule, as a general rule's | Cleaning page |
+| `[class*="st-key-w_clean_step_"]`, `[class*="st-key-w_clean_rule_step_"]` | Expander of a step or rule of the feed: its header label as a flex row, title on the left, ending in what it touches ("· 24 cells", not bold), and tags on the right (from the right: applied or not, who decided) | Cleaning page |
+| `[class*="st-key-w_clean_action_"]` | Action selector of a step of the feed: compact (30 px high), with Reset beside it, both on the right | Cleaning page |
 
 Renaming one of these keys in a page breaks its style silently: search the stylesheets first.
 
