@@ -19,6 +19,7 @@ PAGES = [
     ("home", "home_page"),
     ("load", "load_page"),
     ("profile", "profile_page"),
+    ("clean", "clean_page"),
     ("visualize", "visualize_page"),
 ]
 PROFILE_TABS = [

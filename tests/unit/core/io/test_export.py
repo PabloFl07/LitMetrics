@@ -135,6 +135,34 @@ def test_export_file_name(source, part, name, expected):
     assert export.export_file_name(source, part, name) == expected
 
 
+@pytest.mark.parametrize(
+    ("typed", "name", "expected"),
+    [
+        ("orders 2024", "CSV", "orders 2024.csv"),
+        ("orders.csv", "Parquet", "orders.parquet"),
+        ("orders.PARQUET", "Parquet", "orders.parquet"),
+        ("report.v2", "Feather", "report.v2.feather"),
+        ('a:b/c "d"?', "CSV", 'a_b_c _d__.csv'),
+        ("  orders. ", "CSV", "orders.csv"),
+        ("", "CSV", "fallback.csv"),
+        (".csv", "CSV", "fallback.csv"),
+    ],
+    ids=[
+        "plain", "other-extension-typed", "same-extension-upper", "dots-kept",
+        "invalid-characters", "trailing-dot-and-spaces", "empty", "only-an-extension",
+    ],
+)  # fmt: skip
+def test_typed_file_name_gets_the_format_extension(typed, name, expected):
+    """A name typed in the export dialog always downloads with the chosen format's extension.
+
+    Case: ``orders.csv`` exported as Parquet downloads as ``orders.csv.parquet``, a ``/``
+    makes the browser drop part of the name, or an empty field downloads ``.csv``.
+    Affects: core/io/export.py (typed_file_name)
+    How: builds the name for each typed text and compares it.
+    """
+    assert export.typed_file_name(typed, name, "fallback") == expected
+
+
 def test_unknown_format_raises():
     """Asking for a format that cannot be written is a ``ValueError`` naming the known ones.
 

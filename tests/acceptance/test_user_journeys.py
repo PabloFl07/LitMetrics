@@ -9,7 +9,7 @@ plain ``pytest`` run: ``uv run pytest -m acceptance``.
 from pathlib import Path
 
 import pyarrow.parquet as pq
-from fixtures import samples
+from fixtures import dirty, samples
 from fixtures.browser import (
     RUN_TIMEOUT,
     choose_in_sidebar,
@@ -21,6 +21,8 @@ from fixtures.browser import (
     wait_idle,
 )
 from playwright.sync_api import Page, expect
+
+from litmetrics.core.clean.ruleset import parse_ruleset
 
 
 def _file(tmp_path: Path, name: str, data: bytes) -> Path:
@@ -57,7 +59,7 @@ def test_analyst_loads_a_spanish_export_and_sees_its_problems(app: Page, tmp_pat
     expect(how).to_contain_text("Comma (,)")
     expect(how).to_contain_text("cp1252")
 
-    go_to(page, "Profile")
+    go_to(page, "Profiling")
     expect_no_exception(page)
     expect(page.get_by_text("ventas.csv · 41 rows · 6 columns")).to_be_visible()
     expect(metric(page, "Duplicate rows")).to_have_text("1")
@@ -84,7 +86,7 @@ def test_analyst_downloads_the_issues_report(app: Page, tmp_path):
     page = app
     go_to(page, "Load")
     upload(page, _file(tmp_path, "ventas.csv", samples.SALES_EXPORT_CSV))
-    go_to(page, "Profile")
+    go_to(page, "Profiling")
     issues = page.get_by_role("tabpanel", name="Issues")
     with page.expect_download(timeout=RUN_TIMEOUT * 1000) as info:
         issues.get_by_role("button", name="Download report").click()
@@ -119,7 +121,7 @@ def test_analyst_switches_tables_of_a_database_from_any_page(app: Page, tmp_path
     expect(metric(page, "Format")).to_have_text("SQLite")
     expect(metric(page, "Rows")).to_have_text("3")
 
-    go_to(page, "Profile")
+    go_to(page, "Profiling")
     choose_in_sidebar(page, "Table", "people")
     expect_no_exception(page)
     expect(page.get_by_text("60 rows · 4 columns", exact=False).first).to_be_visible()
@@ -151,7 +153,7 @@ def test_a_bad_file_does_not_lose_the_dataset_being_used(app: Page, tmp_path):
     expect(page.get_by_text("'empty.csv' is empty.")).to_be_visible()
     expect(metric(page, "Rows")).to_have_text("60")
 
-    go_to(page, "Profile")
+    go_to(page, "Profiling")
     expect_no_exception(page)
     expect(page.get_by_text("people.csv · 60 rows")).to_be_visible()
 
@@ -176,7 +178,7 @@ def test_analyst_goes_back_to_an_earlier_file_without_uploading_it(app: Page, tm
     upload(page, _file(tmp_path, "second.csv", samples.CSV_B))
     expect(metric(page, "Rows")).to_have_text("20")
 
-    go_to(page, "Profile")
+    go_to(page, "Profiling")
     expect(page.get_by_text("second.csv · 20 rows")).to_be_visible()
     choose_in_sidebar(page, "Dataset", "first.csv")
     expect_no_exception(page)
@@ -202,7 +204,7 @@ def test_correlation_heatmap_is_drawn(app: Page, tmp_path):
     page = app
     go_to(page, "Load")
     upload(page, _file(tmp_path, "people.csv", samples.PEOPLE_CSV))
-    go_to(page, "Profile")
+    go_to(page, "Profiling")
     open_tab(page, "Correlation")
     expect_no_exception(page)
     heatmap = page.locator(".st-key-profile_correlation_heatmap canvas").first
@@ -228,7 +230,7 @@ def test_analyst_exports_a_table_of_a_database_from_profile(app: Page, tmp_path)
     page = app
     go_to(page, "Load")
     upload(page, _file(tmp_path, "town.db", samples.TOWN_DB))
-    go_to(page, "Profile")
+    go_to(page, "Profiling")
     choose_in_sidebar(page, "Table", "people")
 
     sidebar = page.locator('[data-testid="stSidebar"]')
@@ -257,7 +259,7 @@ def test_analyst_downloads_the_report_of_values_lost_in_an_export(app: Page, tmp
     Case: the dialog does not open from the sidebar, the report is not offered, or the
     function given to its download button fails when clicked (it runs in another thread,
     which AppTest never runs).
-    Affects: ui/sidebar.py (_export_dialog, _problem_report), core/io/export.py
+    Affects: ui/sidebar.py (export_dialog, _problem_report), core/io/export.py
     (unparsed_report, write_report), core/schema.py (apply_schema)
     How: uploads ``ORDERS_WITH_TYPOS_CSV``, opens the dialog, catches the report's download
     and reads its lines.
@@ -313,3 +315,99 @@ def test_analyst_builds_a_chart_in_visualization(app: Page, tmp_path):
     expect(chart).to_be_visible(timeout=RUN_TIMEOUT * 1000)
     box = chart.bounding_box()
     assert box is not None and box["height"] >= 300, box
+
+
+def test_analyst_writes_a_rule_into_a_ruleset_and_reuses_it_on_another_file(app: Page, tmp_path):
+    """A general rule written on one file becomes a ruleset that is saved, shared and used on
+    another.
+
+    Given the customers file with negative incomes, and a file of sensor readings,
+    When the user adds the rule "negatives: drop_rows in number columns" in the general rules
+    editor, saves the ruleset as "Clientes", downloads it, then loads the sensors file, loads
+    the downloaded ruleset on Cleaning and exports the clean sensors as "sensores limpios",
+    Then the negative incomes are dropped by the rule, the ruleset file holds the new rule,
+    the uploaded ruleset applies on the sensors with that rule listed, and the export
+    downloads as ``sensores limpios.parquet``.
+
+    Case: a dialog that does not close or does not choose the saved ruleset, a rule edited in
+    the dialog that never reaches the run, a ruleset that fails on a dataset without the
+    columns it was made on, or the typed export name losing its extension.
+    Affects: ui/pages/clean/ (page, ruleset_panel, rules_editor), ui/file_name.py,
+    core/clean/ruleset.py, ui/sidebar.py (export_dialog)
+    How: two CSVs from ``fixtures/dirty.py``; drives the rules editor, the ruleset panel and
+    the dialogs, and reads the downloaded ruleset.
+    """
+    page = app
+    customers, sensors = tmp_path / "customers.csv", tmp_path / "sensors.csv"
+    dirty.customers().to_csv(customers, index=False)
+    dirty.sensors().to_csv(sensors, index=False)
+    go_to(page, "Load")
+    upload(page, customers)
+    go_to(page, "Cleaning")
+
+    side = page.locator(".st-key-clean_side")
+    menu = side.locator(".st-key-clean_ruleset_menu button").first  # the "..." menu
+    side.locator(".st-key-clean_rules_edit button").click()
+    wait_idle(page)
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Add rule").click()
+    wait_idle(page)
+    card = dialog.locator('[class*="st-key-clean_rule_card_"]').last
+    for label, option in (
+        ("Subject", "negatives"), ("Action", "drop_rows"), ("Scope", "number columns"),
+    ):  # fmt: skip
+        card.get_by_role("combobox", name=label).click()
+        page.get_by_role("option", name=option, exact=True).click()
+        wait_idle(page)
+    dialog.get_by_role("button", name="Apply rules").click()
+    wait_idle(page)
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(side.locator('[class*="st-key-clean_general_rule_"]').last).to_contain_text("drop_rows")
+    expect(side).to_contain_text("Edited")  # the badge: the rules differ from the standard
+    # The finding's expander, by its key: the rule's own entry in Steps lists it too.
+    negatives = page.locator(".st-key-w_clean_step_negatives-ingresos")
+    expect(negatives).to_contain_text("Applied")
+
+    menu.click()
+    page.get_by_role("button", name="Save as").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("textbox", name="Name").fill("Clientes")
+    dialog.get_by_role("textbox", name="Name").press("Enter")
+    wait_idle(page)
+    dialog.get_by_role("button", name="Save", exact=True).click()
+    wait_idle(page)
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(side).to_contain_text("clientes.json.")  # "Saved as .../clientes.json."
+    expect(side).not_to_contain_text("Edited")  # the saved ruleset is the one chosen
+    menu.click()
+    with page.expect_download(timeout=RUN_TIMEOUT * 1000) as info:
+        page.get_by_role("button", name="Download", exact=True).click()
+    assert info.value.suggested_filename == "clientes.json"
+    page.keyboard.press("Escape")
+    # Saved where the user keeps it, under its name: the uploader only takes .json files.
+    ruleset_file = tmp_path / info.value.suggested_filename
+    info.value.save_as(ruleset_file)
+    ruleset = parse_ruleset(ruleset_file.read_text("utf-8"))
+    assert ruleset.rules[-1].text == "negatives: drop_rows in number columns"
+
+    go_to(page, "Load")
+    upload(page, sensors)
+    go_to(page, "Cleaning")
+    menu.click()
+    page.locator('[data-testid="stFileUploaderDropzoneInput"]').last.set_input_files(ruleset_file)
+    wait_idle(page)
+    page.keyboard.press("Escape")
+    expect(side).to_contain_text("Loaded Clientes (2 rules).")
+    expect(side.locator('[class*="st-key-clean_general_rule_"]').last).to_contain_text(
+        "number columns"
+    )
+    expect_no_exception(page)
+
+    side.get_by_role("button", name="Export clean dataset").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("textbox", name="File name").fill("sensores limpios")
+    dialog.get_by_role("textbox", name="File name").press("Enter")
+    wait_idle(page)
+    with page.expect_download(timeout=RUN_TIMEOUT * 1000) as exported:
+        dialog.get_by_role("button", name="Download", exact=True).click()
+    assert exported.value.suggested_filename == "sensores limpios.parquet"

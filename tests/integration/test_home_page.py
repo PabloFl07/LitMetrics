@@ -25,15 +25,15 @@ def _links(with_dataset: bool) -> dict[str, bool]:
 @pytest.mark.parametrize(
     ("with_dataset", "expected"),
     [
-        (False, {"load": False, "profile": True, "visualize": True}),
-        (True, {"load": False, "profile": False, "visualize": False}),
+        (False, {"load": False, "profile": True, "clean": True, "visualize": True}),
+        (True, {"load": False, "profile": False, "clean": False, "visualize": False}),
     ],
     ids=["no-data-locks-steps", "data-unlocks-steps"],
 )
 def test_step_links_need_a_dataset(with_dataset, expected):
     """Steps that need a dataset can only be opened from Home once one is active.
 
-    Case: the Profile link stays enabled with no dataset (the user lands on an empty page), or
+    Case: the Profiling link stays enabled with no dataset (the user lands on an empty page), or
     stays disabled after a file is loaded (the user cannot move on from Home).
     Affects: ui/pages/home.py (_steps), ui/state.py (get_dataset)
     How: draws Home without and with ``QUALITY_CSV`` loaded and reads ``disabled`` of each

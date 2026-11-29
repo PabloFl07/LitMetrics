@@ -78,3 +78,29 @@ def test_format_bytes(n, expected):
     How: formats one size per unit.
     """
     assert text.format_bytes(n) == expected
+
+
+@pytest.mark.parametrize(
+    ("message", "parts", "expected"),
+    [
+        (
+            "Outside 0 to 5500. More than 4.5 robust deviations.",
+            ("0", "5500", "4.5"),
+            "Outside **0** to **5500**. More than **4.5** robust deviations.",
+        ),
+        ("Outside 0 to 5500.", ("0",), "Outside **0** to 5500."),
+        ("Below 12.5, not 12.", ("12",), "Below 12.5, not **12**."),
+        ("Outside 'a_b' to 9.", ("'a_b'",), r"Outside **'a\_b'** to 9."),
+        ("Nothing to bold.", (), "Nothing to bold."),
+    ],
+    ids=["range-and-threshold", "zero-inside-number", "prefix-of-decimal", "escaped", "no-parts"],
+)
+def test_md_bold_bolds_whole_parts_only(message, parts, expected):
+    """Each part is bold where it stands as a whole number or word, and the rest is escaped.
+
+    Case: the "0" of an outlier range bolding the zeros inside "5500", "12" bolding the start
+    of "12.5", or a part with Markdown characters drawn unescaped.
+    Affects: ui/text.py (md_bold), used by the steps of the Cleaning page
+    How: renders each message and compares the Markdown.
+    """
+    assert text.md_bold(message, parts) == expected

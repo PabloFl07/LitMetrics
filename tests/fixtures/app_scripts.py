@@ -151,6 +151,33 @@ def run_visualize() -> None:
     importlib.import_module("litmetrics.ui.pages.visualize").visualize_page()
 
 
+def run_clean() -> None:
+    """Draw the Cleaning page on ``dirty.customers`` (planted problems), as loaded by the app.
+
+    The dataset is only set on the first run: after "Use the clean dataset" the clean one
+    stays active, as in the app. The first run also empties the history of saved reports.
+    """
+    import importlib
+
+    import streamlit as st
+
+    from fixtures import dirty
+    from litmetrics.ui import cache, state
+
+    state.init_state()
+    if "started" not in st.session_state:
+        st.session_state["started"] = True
+        # The report history is shared by the whole process: each test starts it empty.
+        cache.clear_reports()
+        frame = dirty.customers()
+        from litmetrics.core.io.base import LoadedDataset
+        from litmetrics.core.schema import infer_schema
+
+        state.set_dataset(LoadedDataset(frame, "customers.csv", "CSV"), "customers", "customers")
+        state.set_schema(infer_schema(frame))
+    importlib.import_module("litmetrics.ui.pages.clean").clean_page()
+
+
 # ---------------------------------------------------------------------------------------------
 # Helpers to read what a script drew
 

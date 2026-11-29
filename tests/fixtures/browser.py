@@ -4,6 +4,7 @@ Selectors use what the user sees (link and option names, labels) or Streamlit's 
 ``data-testid`` attributes, never generated CSS classes.
 """
 
+import os
 import socket
 import subprocess
 import sys
@@ -28,6 +29,9 @@ def free_port() -> int:
 def start_app(port: int, log: Path) -> subprocess.Popen:
     """Start the app with the ``litmetrics`` command (theme, upload limit), headless on ``port``.
 
+    Rulesets are saved in a ``rulesets`` folder next to ``log`` (``LITMETRICS_RULESETS``), never in
+    the user's own folder.
+
     Raises:
         RuntimeError: The server did not answer its health check in time; the log is included.
     """
@@ -40,7 +44,8 @@ def start_app(port: int, log: Path) -> subprocess.Popen:
         "--browser.gatherUsageStats=false",
     ]
     with log.open("w") as out:
-        process = subprocess.Popen(command, stdout=out, stderr=subprocess.STDOUT)
+        env = os.environ | {"LITMETRICS_RULESETS": str(log.parent / "rulesets")}
+        process = subprocess.Popen(command, stdout=out, stderr=subprocess.STDOUT, env=env)
     deadline = time.monotonic() + STARTUP_TIMEOUT
     while time.monotonic() < deadline and process.poll() is None:
         try:

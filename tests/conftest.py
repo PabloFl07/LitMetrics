@@ -14,6 +14,7 @@ import pandas as pd
 import pytest
 from fixtures import samples
 
+from litmetrics.config import CleanConfig
 from litmetrics.core import visualize
 from litmetrics.core.io.base import LoadedDataset
 from litmetrics.core.schema import Schema, prepare_dataset
@@ -28,6 +29,19 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         level = item.path.relative_to(_TESTS).parts[0]
         if level in _LEVELS:
             item.add_marker(_LEVELS[level])
+
+
+@pytest.fixture(autouse=True)
+def rulesets_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """An empty folder of saved cleaning rulesets for each test (``CleanConfig.rulesets_dir``).
+
+    Every test gets its own, so none reads the user's ``~/.litmetrics/rulesets`` nor sees the
+    rulesets another test saved. The Cleaning page reads the setting when it draws, so AppTest
+    scripts in this process see it too.
+    """
+    folder = tmp_path / "rulesets"
+    monkeypatch.setattr(CleanConfig, "rulesets_dir", str(folder))
+    return folder
 
 
 @pytest.fixture
