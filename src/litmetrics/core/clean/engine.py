@@ -1,13 +1,15 @@
 """The cleaning engine: runs the detectors stage by stage and applies what is decided.
 
-    dataset ─► structure ─► text ─► types ─► invalid ─► domain ─► outliers ─► duplicates
-            ─► columns ─► missing ─► clean dataset + the operations applied + a report
+    dataset ─► text ─► types ─► invalid ─► domain ─► outliers ─► duplicates ─► columns
+            ─► missing ─► names ─► clean dataset + the operations applied + a report
 
 The stages always run in this order (``detectors.STAGES``), whatever the ruleset says:
 - Text before types and duplicates: " Vigo" and "VIGO" hide repeated rows and categories.
 - Invalid values and domain rules before outliers: a 999 widens the spread and hides them.
 - Columns after values: a column is only constant once its spellings are unified.
-- Missing values last: every step before can make more of them.
+- Missing values after all of those: each of them can make more.
+- Column names last: column rules and every other stage name columns as the dataset was
+  loaded, so a rename never leaves a rule without its column.
 
 Each detector looks at the dataset as the steps before it left it. Each finding is decided
 (``resolve``) by the user, else by the first ruleset rule that matches, else by the detector's
@@ -367,6 +369,16 @@ def steps_by_rule(
         if number is not None and step.decided_by in (BY_RULE, BY_LIMIT):
             decided[number].append(step)
     return tuple((rule, tuple(found)) for rule, found in zip(ruleset.rules, decided, strict=True))
+
+
+def steps_by_check(
+    checks: tuple[ops.Check, ...], steps: tuple[Step, ...]
+) -> tuple[tuple[ops.Check, Step | None], ...]:
+    """Each column rule of ``checks``, in order, with its step, or None when no value breaks
+    it. A rule written twice is listed once: its findings share one key."""
+    found = {s.finding.subject: s for s in steps if s.stage == "domain"}
+    unique = {check.text: check for check in checks}
+    return tuple((check, found.get(text)) for text, check in unique.items())
 
 
 def replay(df: pd.DataFrame, applied: tuple[ops.Op, ...]) -> pd.DataFrame:

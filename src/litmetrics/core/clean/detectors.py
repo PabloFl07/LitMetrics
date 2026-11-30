@@ -209,27 +209,6 @@ def _plain(text: str) -> str:
 
 
 # ---------------------------------------------------------------------------------------------
-# Stage: structure
-
-
-def column_names(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Finding]:
-    """Names with spaces at the ends or repeated inside: invisible in tables, break code."""
-    pairs = tuple(
-        (str(n), " ".join(str(n).split())) for n in df.columns if str(n) != " ".join(str(n).split())
-    )
-    taken = {str(n) for n in df.columns}
-    pairs = tuple((a, b) for a, b in pairs if b not in taken and b)
-    if not pairs:
-        return []
-    return [Finding(
-        "names", None, "Clean column names",
-        "Spaces at the ends of the name.",
-        len(pairs), "columns", tuple(f"'{a}' -> '{b}'" for a, b in pairs[:EXAMPLES]),
-        (Choice("apply", "Rename", ops.RenameColumns(pairs)),), "apply",
-    )]  # fmt: skip
-
-
-# ---------------------------------------------------------------------------------------------
 # Stage: text
 
 
@@ -453,7 +432,7 @@ def domain(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Finding]:
     findings = []
     for check in ctx.domain:
         if check.column not in df.columns or (check.other and check.other not in df.columns):
-            continue  # its column was dropped or renamed by an earlier step
+            continue  # not a rule of this dataset (``domain.applicable`` leaves them out)
         broken = check.broken(df)
         n = int(broken.sum())
         if n == 0:
@@ -624,11 +603,37 @@ def missing(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Finding]:
 
 
 # ---------------------------------------------------------------------------------------------
+# Stage: column names
+
+
+def column_names(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Finding]:
+    """Names with spaces at the ends or repeated inside: invisible in tables, break code.
+
+    A name is not cleaned when another column already has the clean one or takes it first
+    (" a" and "a " are both "a"): two columns never end with one name.
+    """
+    taken = {str(n) for n in df.columns}
+    pairs: list[tuple[str, str]] = []
+    for name in map(str, df.columns):
+        clean = " ".join(name.split())
+        if clean and clean not in taken:  # a clean name is always taken, by itself
+            taken.add(clean)
+            pairs.append((name, clean))
+    if not pairs:
+        return []
+    return [Finding(
+        "names", None, "Clean column names",
+        "Spaces at the ends of the name.",
+        len(pairs), "columns", tuple(f"'{a}' -> '{b}'" for a, b in pairs[:EXAMPLES]),
+        (Choice("apply", "Rename", ops.RenameColumns(tuple(pairs))),), "apply",
+    )]  # fmt: skip
+
+
+# ---------------------------------------------------------------------------------------------
 # Stages, in the order the engine always runs them
 
 
 STAGES: tuple[tuple[str, tuple[Detector, ...]], ...] = (
-    ("structure", (Detector("names", column_names),)),
     ("text", (
         Detector("spaces", extra_spaces), Detector("markers", missing_markers),
         Detector("spelling", spelling_variants),
@@ -643,11 +648,12 @@ STAGES: tuple[tuple[str, tuple[Detector, ...]], ...] = (
     ("duplicates", (Detector("duplicates", duplicate_rows),)),
     ("columns", (Detector("useless", useless_columns),)),
     ("missing", (Detector("missing", missing),)),
+    # Last: every stage before, and the column rules, use the names of the dataset as loaded.
+    ("names", (Detector("names", column_names),)),
 )  # fmt: skip
 
 # Title of each stage, for the user.
 STAGE_TITLES: Mapping[str, str] = {
-    "structure": "Structure",
     "text": "Text",
     "types": "Types",
     "invalid": "Impossible values",
@@ -656,6 +662,7 @@ STAGE_TITLES: Mapping[str, str] = {
     "duplicates": "Duplicates",
     "columns": "Useless columns",
     "missing": "Missing values",
+    "names": "Column names",
 }
 
 # Actions each kind of finding may offer (besides ``SKIP``): what rulesets are checked against.

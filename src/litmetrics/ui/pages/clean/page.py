@@ -30,6 +30,7 @@ from litmetrics.core.clean.engine import (
     BY_USER,
     CleanRun,
     Step,
+    steps_by_check,
     steps_by_rule,
 )
 from litmetrics.core.clean.history import EXPORTED, USED, SavedReport
@@ -192,9 +193,10 @@ def _clean_dataset(run: CleanRun, dataset: LoadedDataset) -> LoadedDataset:
 
 
 def _steps(run: CleanRun, ruleset: Ruleset) -> None:
-    """The general rules of ``ruleset`` and what each decided, then every finding by stage,
-    in the order the engine went through them."""
-    if not run.steps and not ruleset.rules:
+    """The general rules of ``ruleset`` and what each decided, the column rules and what each
+    found, then every other finding by stage, in the order the engine went through them."""
+    checks = state.get_clean_domain()
+    if not run.steps and not ruleset.rules and not checks:
         st.success("Nothing to clean: no detector found anything.")
         return
     shown = state.kept_widget(
@@ -219,24 +221,31 @@ def _steps(run: CleanRun, ruleset: Ruleset) -> None:
     by_stage = {
         stage: steps
         for stage, _ in STAGES
-        if (steps := [s for s in run.steps if s.stage == stage and keep(s)])
+        if stage != _COLUMN_RULES_STAGE
+        and (steps := [s for s in run.steps if s.stage == stage and keep(s)])
     }
-    column_rules_steps = by_stage.pop(_COLUMN_RULES_STAGE, [])
-    if not rules and not column_rules_steps and not by_stage:
+    # Every column rule, also those that found nothing: the user sees that it is in use.
+    checked = [
+        (check, step)
+        for check, step in steps_by_check(checks, run.steps)
+        if (keep(step) if step is not None else shown == "All")
+    ]
+    if not rules and not checked and not by_stage:
         st.info("No step matches this filter.")
         return
-    if rules or column_rules_steps:
+    if rules or checked:
         st.header("Rules", anchor=False)
     if rules:
         st.subheader("General rules", anchor=False)
         for number, rule, decided in rules:
             _rule(number, rule, decided)
-    if column_rules_steps:
+    if checked:
         st.subheader(STAGE_TITLES[_COLUMN_RULES_STAGE], anchor=False)
-        # The finding of a column rule names it in its subject (detectors.domain).
-        checks = {check.text: check for check in state.get_clean_domain()}
-        for step in column_rules_steps:
-            _step(step, numbers, checks.get(step.finding.subject))
+        for check, step in checked:
+            if step is not None:
+                _step(step, numbers, check)
+            else:
+                _check_without_step(check)
     if by_stage:
         st.header("Autodetected", anchor=False)
     for stage, steps in by_stage.items():
@@ -278,6 +287,15 @@ def _rule(number: int, rule: Rule, decided: tuple[Step, ...]) -> None:
             )
             lines.append(f"- {_title(finding)}: {_amount(finding.affected, finding.unit)}, {done}")
         st.markdown("\n".join(lines))
+
+
+def _check_without_step(check: Check) -> None:
+    """One column rule that no value breaks, as an expander: it has no finding to show."""
+    label = f"{_sentence(phrasing.check_sentence(check))} :gray-badge[No match]"
+    with st.expander(label, key=state.widget_key(f"clean_rule_step_column_{check.text}")):
+        st.markdown(
+            "No value breaks this rule after the steps before it. Missing values are not checked."
+        )
 
 
 def _sentence(sentence: phrasing.Sentence, end: str = "") -> str:
