@@ -19,12 +19,9 @@ import pandas as pd
 import streamlit as st
 
 from litmetrics.config import CleanConfig
-from litmetrics.core.clean import domain
+from litmetrics.core.clean import domain, phrasing
 from litmetrics.core.clean.ruleset import (
-    ALL,
     STANDARD,
-    Condition,
-    Rule,
     Ruleset,
     RulesetError,
     file_stem,
@@ -33,7 +30,6 @@ from litmetrics.core.clean.ruleset import (
     ruleset_json,
     ruleset_path,
     save_ruleset,
-    shown,
     standard_ruleset,
     user_rulesets,
 )
@@ -48,8 +44,6 @@ _STANDARD = f"builtin:{STANDARD}"
 _UPLOADER = "clean_ruleset_upload"
 # Name a ruleset is offered to be saved as when it has none of its own (the built-in one).
 _NEW_NAME = "my ruleset"
-# Ending of the measures that are shares (0-1), shown as percentages in the rule cards.
-_SHARE = "_share"
 # How each kind of message is shown.
 _SHOW = {"error": st.error, "warning": st.warning, "info": st.info, "success": st.success}
 
@@ -192,34 +186,33 @@ def _rules(draft: Ruleset) -> None:
         ):  # fmt: skip
             rules_editor.editor(draft)
     if not draft.rules:
-        st.caption("None yet: every finding takes its default.")
+        empty_state("clean_rules_empty", "None yet: every finding takes its default.")
     for i, rule in enumerate(draft.rules):
-        # wrap=False: the scope stays on the rule's line, the rule wraps when it is long.
-        with st.container(
-            border=True, horizontal=True, wrap=False, vertical_alignment="center",
-            gap="small", key=f"clean_general_rule_{i}",
-        ):  # fmt: skip
-            st.markdown(_rule_line(rule))
-            scope = "all columns" if rule.scope == ALL else f"{rule.scope} columns"
-            st.caption(scope, width="content", wrap=False)
+        # The sentence, with the rule as written in the editor in its tooltip.
+        with st.container(border=True, key=f"clean_general_rule_{i}"):
+            st.markdown(sentence_md(phrasing.rule_sentence(rule)), help=text.code(rule.text))
 
 
-def _rule_line(rule: Rule) -> str:
-    """Markdown of a rule: the finding as a badge, the condition as code, the action in bold."""
-    when = f"`{_condition(rule.when).replace('`', "'")}` " if rule.when is not None else ""
-    return f":gray-badge[{rule.subject}] {when}:gray[→]\u00a0**{rule.action}**"
+def empty_state(key: str, message: str) -> None:
+    """A list of rules with none yet: ``message`` in a dashed zone, as the file uploader's."""
+    with st.container(border=True, key=key):
+        st.caption(message)
 
 
-def _condition(when: Condition) -> str:
-    """The condition as read in the panel: shares as percentages (``column_share > 2%``)."""
-    if not when.measure.endswith(_SHARE):
-        return when.text
-    values = when.value if isinstance(when.value, tuple | list) else (when.value,)
-    shown_values = ", ".join(
-        f"{v * 100:g}%" if isinstance(v, int | float) and not isinstance(v, bool) else shown(v)
-        for v in values
-    )
-    return f"{when.measure} {when.op} {shown_values}"
+def sentence_md(sentence: phrasing.Sentence) -> str:
+    """Markdown of a rule's sentence: verb and values in bold, column names as gray badges
+    (as in the titles of the feed), the rest as written."""
+    pieces = []
+    for part in sentence:
+        shown_text = text.md(part.text)
+        match part.role:
+            case "verb" | "value":
+                pieces.append(f"**{shown_text}**")
+            case "column":
+                pieces.append(f":gray-badge[{shown_text}]")
+            case _:
+                pieces.append(shown_text)
+    return "".join(pieces)
 
 
 # Actions (callbacks and dialogs)

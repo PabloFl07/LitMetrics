@@ -21,7 +21,7 @@ import pandas as pd
 import streamlit as st
 
 from litmetrics.config import CleanConfig
-from litmetrics.core.clean import report
+from litmetrics.core.clean import phrasing, report
 from litmetrics.core.clean.detectors import SKIP, STAGE_TITLES, STAGES, Finding
 from litmetrics.core.clean.engine import (
     BY_DEFAULT,
@@ -33,6 +33,7 @@ from litmetrics.core.clean.engine import (
     steps_by_rule,
 )
 from litmetrics.core.clean.history import EXPORTED, USED, SavedReport
+from litmetrics.core.clean.ops import Check
 from litmetrics.core.clean.ruleset import Rule, Ruleset
 from litmetrics.core.io.base import LoadedDataset
 from litmetrics.core.schema import prepare_dataset
@@ -232,8 +233,10 @@ def _steps(run: CleanRun, ruleset: Ruleset) -> None:
             _rule(number, rule, decided)
     if column_rules_steps:
         st.subheader(STAGE_TITLES[_COLUMN_RULES_STAGE], anchor=False)
+        # The finding of a column rule names it in its subject (detectors.domain).
+        checks = {check.text: check for check in state.get_clean_domain()}
         for step in column_rules_steps:
-            _step(step, numbers)
+            _step(step, numbers, checks.get(step.finding.subject))
     if by_stage:
         st.header("Autodetected", anchor=False)
     for stage, steps in by_stage.items():
@@ -244,7 +247,8 @@ def _steps(run: CleanRun, ruleset: Ruleset) -> None:
 
 def _rule(number: int, rule: Rule, decided: tuple[Step, ...]) -> None:
     """One general rule as an expander: its sentence and how many findings it applied to in
-    the header; inside, its reason and those findings, each with what was done."""
+    the header; inside, the rule as written in the editor, its reason and those findings,
+    each with what was done."""
     applied = sum(s.applied for s in decided)
     if not decided:
         tag = ":gray-badge[No match]"
@@ -252,8 +256,9 @@ def _rule(number: int, rule: Rule, decided: tuple[Step, ...]) -> None:
         tag = f":green-badge[Applied to {applied}]"
     else:
         tag = ":gray-badge[Not applied]"
-    label = f"**{text.md(rule.text)}** :blue-badge[Rule {number}] {tag}"
+    label = f"{_sentence(phrasing.rule_sentence(rule))} :blue-badge[Rule {number}] {tag}"
     with st.expander(label, key=state.widget_key(f"clean_rule_step_{number}")):
+        st.markdown(f":material/rule: {text.code(rule.text)}")
         if rule.why:
             st.markdown(f":material/info: {text.md(rule.why)}")
         if not decided:
@@ -275,6 +280,14 @@ def _rule(number: int, rule: Rule, decided: tuple[Step, ...]) -> None:
         st.markdown("\n".join(lines))
 
 
+def _sentence(sentence: phrasing.Sentence, end: str = "") -> str:
+    """Markdown of a rule's sentence as the title of a header, as its card in the side panel,
+    followed by ``end`` (Markdown). All in one emphasis (styles: not italic): the header is a
+    flex row, where each bold part would otherwise be an item of its own. With ``_``, so it
+    does not join the ``**`` of a bold part at either end."""
+    return f"_{ruleset_panel.sentence_md(sentence)}{end}_"
+
+
 def _title(finding: Finding) -> str:
     """Markdown of the title of ``finding``, with its column as a chip, as the column rules
     draw it: "Extra spaces in 'city'" -> "Extra spaces in :gray-badge[city]". The title
@@ -286,9 +299,10 @@ def _title(finding: Finding) -> str:
     return f"{text.md(before)}:gray-badge[{text.md(finding.column)}]{text.md(after)}"
 
 
-def _step(step: Step, numbers: dict[str, int]) -> None:
+def _step(step: Step, numbers: dict[str, int], check: Check | None = None) -> None:
     """One finding as an expander: title and tags in the header; inside, the short reason,
-    who decided and why, and the selector of the action.
+    who decided and why, and the selector of the action. With ``check``, the column rule the
+    finding breaks, the title is the sentence of the rule.
 
     Its content is always drawn, not only while open (``on_change="rerun"``): a lazy expander
     reruns the page on every click and its content arrives in jumps. The content is light, and
@@ -299,11 +313,15 @@ def _step(step: Step, numbers: dict[str, int]) -> None:
     if step.decided_by == BY_RULE and step.rule in numbers:
         who = f"Rule {numbers[step.rule]}"
     done = ":green-badge[Applied]" if step.applied else ":gray-badge[Not applied]"
-    # How much it touches, right after the title: inside the bold part, so it stays with the
-    # title on the left (styles: not bold). Tags read from the right: whether it was applied
-    # (always last, so they line up from step to step), then who decided.
-    size = f":gray[· {_amount(finding.affected, finding.unit)}]"
-    label = f"**{_title(finding)} {size}** :{color}-badge[{text.md(who)}] {done}"
+    # How much it touches, right after the title: inside the title's element (bold, or the
+    # sentence), so it stays with it on the left (styles: not bold). Tags read from the right:
+    # whether it was applied (always last, so they line up from step to step), then who decided.
+    size = f" :gray[· {_amount(finding.affected, finding.unit)}]"
+    if check is not None:
+        title = _sentence(phrasing.check_sentence(check), size)
+    else:
+        title = f"**{_title(finding)}{size}**"
+    label = f"{title} :{color}-badge[{text.md(who)}] {done}"
     with st.expander(label, key=state.widget_key(f"clean_step_{finding.key}")):
         about, decide = st.columns([4, 3], vertical_alignment="center")
     # Body text, not captions: captions are small and grey, hard to read in a list of steps.

@@ -18,10 +18,11 @@ from collections.abc import Sequence
 import pandas as pd
 import streamlit as st
 
-from litmetrics.core.clean import domain
+from litmetrics.core.clean import domain, phrasing
 from litmetrics.core.clean.ops import CHECK_OPS, COMPARISONS, Check
 from litmetrics.core.io.base import LoadedDataset
 from litmetrics.ui import state, text
+from litmetrics.ui.pages.clean import ruleset_panel
 
 # What a rule compares its column with: a typed value or another column.
 _VALUE = "value"
@@ -53,23 +54,16 @@ def draw(dataset: LoadedDataset) -> None:
         ):  # fmt: skip
             _editor(dataset)
     if not checks:
-        st.caption("None yet: add what you know about this data, such as a range of ages.")
+        ruleset_panel.empty_state(
+            "clean_column_rules_empty",
+            "None yet: add what you know about this data, such as a range of ages.",
+        )
     for i, check in enumerate(checks):
         with st.container(border=True, key=f"clean_column_rule_{i}"):
-            st.markdown(_check_line(check))
+            st.markdown(ruleset_panel.sentence_md(phrasing.check_sentence(check)))
     if left_out := state.get_clean_left_out():
         with st.expander(f"{len(left_out)} of the ruleset left out", icon=":material/warning:"):
             st.markdown("\n".join(f"- {text.md(note)}" for note in left_out))
-
-
-def _check_line(check: Check) -> str:
-    """Markdown of a rule: the column as a badge, then the operator and the value as code, or
-    the operator as code and the other column as a badge."""
-    fields = domain.check_fields(check)
-    column = f":gray-badge[{text.md(check.column)}]"
-    if check.other is not None:
-        return f"{column} {text.code(check.op)} :gray-badge[{text.md(check.other)}]"
-    return f"{column} {text.code(f'{check.op} {fields["value"]}')}"
 
 
 # Callbacks: they seed and drop the widgets of the rows

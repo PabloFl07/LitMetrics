@@ -66,8 +66,7 @@
 }
 
 /* Ruleset of the Cleaning panel: the "..." menu without the chevron of a popover, Edit
- * links in the accent color, and compact rule cards (general and column rules) whose
- * condition reads as plain mono text. */
+ * links in the accent color, and compact rule cards (general and column rules). */
 .st-key-clean_ruleset_menu [data-testid="stPopoverButton"] > div > div:last-child:not(:first-child) {
   display: none;
 }
@@ -79,27 +78,38 @@
   color: var(--lm-accent-text);
 }
 
+/* A rule card is one sentence (core/clean/phrasing.py) in the body font: the words around it
+ * muted, its verb and values (bold in the Markdown) in the text color. */
 [class*="st-key-clean_general_rule_"],
 [class*="st-key-clean_column_rule_"] {
   padding: 8px 12px;
 }
 
-/* A general rule is a horizontal block, which scrolls (overflow: auto) and whose text sticks
- * out a few pixels at the bottom: without this it shows a scrollbar the column rules do not. */
-[class*="st-key-clean_general_rule_"] {
-  overflow: visible;
+[class*="st-key-clean_general_rule_"] [data-testid="stMarkdownContainer"] p,
+[class*="st-key-clean_column_rule_"] [data-testid="stMarkdownContainer"] p {
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--lm-text-muted);
 }
 
-[class*="st-key-clean_general_rule_"] code,
-[class*="st-key-clean_column_rule_"] code {
-  padding: 0;
-  background: none;
-  color: var(--lm-text-muted);
+[class*="st-key-clean_general_rule_"] strong,
+[class*="st-key-clean_column_rule_"] strong {
+  color: var(--lm-text);
+  font-weight: 500;
+}
+
+/* No rules yet: a dashed zone, as the file uploader's drop zone (styles_base.css). */
+.st-key-clean_rules_empty,
+.st-key-clean_column_rules_empty {
+  padding: 8px 12px;
+  border-style: dashed;
+  border-color: var(--lm-border-strong);
 }
 
 /* Header of a step or rule of the Cleaning feed: the title on the left and its tags on the
  * right, as the action selector below. The label is one Markdown paragraph: as a flex row, the
- * title (bold) takes the free space; on a narrow screen the tags wrap, still to the right. */
+ * title (bold, or the emphasis around a rule's sentence) takes the free space; on a narrow
+ * screen the tags wrap, still to the right. */
 :is([class*="st-key-w_clean_step_"], [class*="st-key-w_clean_rule_step_"]) summary > span,
 :is([class*="st-key-w_clean_step_"], [class*="st-key-w_clean_rule_step_"]) summary > span > div,
 :is([class*="st-key-w_clean_step_"], [class*="st-key-w_clean_rule_step_"]) summary [data-testid="stMarkdownContainer"] {
@@ -114,8 +124,21 @@
   column-gap: 4px;
 }
 
-:is([class*="st-key-w_clean_step_"], [class*="st-key-w_clean_rule_step_"]) summary p > strong {
+:is([class*="st-key-w_clean_step_"], [class*="st-key-w_clean_rule_step_"]) summary p > :is(strong, em) {
   margin-right: auto;
+}
+
+/* The sentence of a rule as the title, as on its card in the side panel: muted, its verb and
+ * values in the text color. */
+:is([class*="st-key-w_clean_step_"], [class*="st-key-w_clean_rule_step_"]) summary p > em {
+  font-style: normal;
+  font-weight: normal;
+  color: var(--lm-text-muted);
+}
+
+:is([class*="st-key-w_clean_step_"], [class*="st-key-w_clean_rule_step_"]) summary p > em strong {
+  color: var(--lm-text);
+  font-weight: 500;
 }
 
 /* What a step touches ("· 24 cells"), at the end of its title: muted, not bold. */
