@@ -444,10 +444,10 @@ def _step(step: Step, run: CleanRun, numbers: dict[str, int], check: Check | Non
         # The reason of a broken column rule only repeats it as written: the title says it.
         if check is None or finding.unchecked:
             st.markdown(text.md_bold(finding.reason, finding.emphasis))
-        if finding.changes:
-            n = len(finding.changes)
+        if finding.respellings:
+            n = sum(r.variant for r in finding.respellings)  # two or more
             if st.button(
-                f"See the {n:,} {'variant' if n == 1 else 'variants'}",
+                f"See the {n:,} variants",
                 key=state.widget_key(f"clean_changes_{finding.key}"),
                 icon=":material/list:", type="tertiary",
             ):  # fmt: skip
@@ -557,19 +557,22 @@ def _effect(step: Step) -> str:
     return f"changed {_amount(finding.affected, finding.unit)}"
 
 
-@st.dialog("Spelling variants", width="medium")
+@st.dialog("Spelling variants", width="large")
 def _changes_dialog(finding: Finding) -> None:
-    """Every value ``finding`` would change, what it becomes and its rows, in a table."""
+    """The variants of ``finding``, then the other values a choice would change, in tables:
+    each value, its rows and what each choice writes."""
     st.markdown(_title(finding))
-    rows = sum(n for _, _, n in finding.changes)
     st.caption(
-        f"{len(finding.changes):,} spellings in {_amount(rows, finding.unit)}. Unifying writes "
-        "each one as the spelling on its right, the most frequent of its group."
+        "What each action would write. It changes the whole column, not only the values with "
+        "variants."
     )
-    st.dataframe(
-        pd.DataFrame(finding.changes, columns=["Written", "Becomes", "Rows"]),
-        hide_index=True, width="stretch",
-    )  # fmt: skip
+    for title, variant in (("Values with variants", True), ("Other values", False)):
+        rows = [(r.written, r.rows, *r.becomes) for r in finding.respellings
+                if r.variant == variant]  # fmt: skip
+        if rows:
+            st.markdown(f"**{title}**")
+            columns = ["Written", "Rows", *(c.label for c in finding.choices)]
+            st.dataframe(pd.DataFrame(rows, columns=columns), hide_index=True, width="stretch")
 
 
 def _amount(n: int, unit: str) -> str:

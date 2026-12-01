@@ -598,6 +598,8 @@ def _narrow(
     """
     choice = finding.choice(decision.action)
     op = choice.op if choice is not None else None
+    if choice is not None and choice.affected is not None:
+        finding = replace(finding, affected=choice.affected)
     if op is None or decision.only is None:
         return finding, decision, op
     op = ops.Where(op, decision.only)

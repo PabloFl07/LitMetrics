@@ -46,9 +46,6 @@ NUMBERS_PROBE = 1_000
 # Distinct values above which a text column is free text (names, emails), not a category, and
 # spelling variants are not merged: two people may share a name written differently.
 CATEGORY_MAX_DISTINCT = 1_000
-# Share of distinct values (distinct / present) above which a text column is mostly free text:
-# its spellings are reported but not unified by default (two people may share a name).
-SPELLING_FREE_TEXT_SHARE = 0.5
 # A category is infrequent when it holds less than this share of the present values.
 INFREQUENT_SHARE = 0.01
 # Most distinct values of a column whose rare categories are looked for: more, and the
@@ -83,11 +80,37 @@ EXAMPLES = 5
 
 @dataclass(frozen=True)
 class Choice:
-    """One way to solve a finding: a stable action id, a label and the operation."""
+    """One way to solve a finding.
+
+    Attributes:
+        action: Stable action id.
+        label: For the user.
+        op: The operation.
+        affected: How many of the finding's ``unit`` it changes, when not as many as
+            ``Finding.affected`` (a letter case rewrites the whole column).
+    """
 
     action: str
     label: str
     op: ops.Op | None
+    affected: int | None = None
+
+
+@dataclass(frozen=True)
+class Respelling:
+    """One value of a column with spelling variants, and what each choice writes instead.
+
+    Attributes:
+        written: The value as it is.
+        rows: Rows that hold it.
+        variant: Whether it is one of several spellings of one value.
+        becomes: The value each of ``Finding.choices`` writes, in their order.
+    """
+
+    written: str
+    rows: int
+    variant: bool
+    becomes: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -107,11 +130,10 @@ class Finding:
         default: Action id taken when neither the user nor a rule decides.
         subject: What tells two findings of one kind and column apart (a domain rule).
         emphasis: Parts of ``reason`` shown in bold where it is drawn as Markdown (the limits
-            of the range of an outlier finding and its threshold). Each one appears in
-            ``reason`` as written, as a whole word or number.
-        changes: Every value the finding would change, what it becomes and the rows that hold
-            it, most frequent first: all of them, where ``examples`` only shows a few
-            (spelling variants).
+            of the range of an outlier finding and its threshold, the value of a constant
+            column). Each one appears in ``reason`` as written, as a whole word or number.
+        respellings: For spelling variants, every value some choice would change or that has
+            variants: those with variants first, the spellings of one value together.
         reads: The columns the finding depends on, when they are not just ``column``: a column
             rule between two columns reads both. Empty: ``column``, or every column when
             ``column`` is None. What tells the engine which earlier steps may have changed it.
@@ -128,7 +150,7 @@ class Finding:
     default: str = SKIP
     subject: str = ""
     emphasis: tuple[str, ...] = ()
-    changes: tuple[tuple[str, str, int], ...] = ()
+    respellings: tuple[Respelling, ...] = ()
     reads: tuple[str, ...] = ()
 
     @property
@@ -201,13 +223,6 @@ def _counted(counts: pd.Series) -> tuple[str, ...]:
     return tuple(f"{_q(v)} ({n:,})" for v, n in top.items())
 
 
-def _changes(pairs: Mapping[str, str | None], counts: pd.Series) -> tuple[str, ...]:
-    """The most frequent changes "'A CORUÑA' -> 'A Coruña'", by the rows they touch."""
-    ordered = sorted(pairs, key=lambda v: -int(counts.get(v, 0)))[:EXAMPLES]
-    return tuple(f"{_q(v)} -> {_q(pairs[v]) if pairs[v] is not None else 'missing'}"
-                 for v in ordered)  # fmt: skip
-
-
 def _texts(stats: StatsBook) -> list[ColumnStats]:
     return [s for s in stats.values() if s.kind in ("text", "category") and s.counts is not None]
 
@@ -254,34 +269,83 @@ def missing_markers(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Fi
     return findings
 
 
+def _title_case(text: str) -> str:
+    """Each word capitalized, but not a letter after a digit or alone after an apostrophe:
+    "O'BRIEN" -> "O'Brien", "DON'T" -> "Don't", "3RD" -> "3rd" (``str.title`` gives "Don'T")."""
+    words = re.sub(r"(?<!\w)[^\W\d_]", lambda m: m[0].title(), text.lower())
+    apostrophe = r"(?<=\w['’])\w\b"  # noqa: RUF001 (the curly apostrophe is meant)
+    return re.sub(apostrophe, lambda m: m[0].lower(), words)
+
+
+# Letter cases a column with spelling variants can be written in: action id, label, function.
+LETTER_CASES: tuple[tuple[str, str, Callable[[str], str]], ...] = (
+    ("title_case", "To Title Case", _title_case),
+    ("sentence_case", "To Sentence case", str.capitalize),
+    ("lower_case", "To lower case", str.lower),
+    ("upper_case", "To UPPER CASE", str.upper),
+)
+
+
+def _base_spelling(spellings: list[str], counts: Mapping[str, int]) -> str:
+    """The accents and punctuation most rows of a group use, whatever their case: a letter
+    case cannot tell "Coruña" from "Coruna". The first (most frequent) one wins a tie."""
+    rows: dict[str, int] = {}
+    for value in spellings:
+        folded = value.casefold()
+        rows[folded] = rows.get(folded, 0) + counts[value]
+    best = max(rows, key=rows.__getitem__)
+    return next(v for v in spellings if v.casefold() == best)
+
+
 def spelling_variants(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Finding]:
-    """One category written with different case, accents or punctuation: "A CORUÑA", "a coruna"."""
+    """One category written with different case, accents or punctuation: "A CORUÑA", "a coruna".
+
+    Each choice writes the whole column in one letter case, values without variants too, and
+    each group of variants with one spelling (``_base_spelling``). Nothing by default: no case
+    is right for every column (names, country codes), so the user picks it.
+    """
     findings = []
     for s in _texts(stats):
         if s.distinct > CATEGORY_MAX_DISTINCT:
             continue
+        # A dict: each value is looked up several times, slow in a Series.
+        counts = {str(v): int(n) for v, n in s.counts.items()}
         groups: dict[str, list[str]] = {}
-        for value in s.counts.index:  # most frequent first: the first of a group wins
-            groups.setdefault(_plain(str(value)), []).append(str(value))
-        pairs = {v: g[0] for key, g in groups.items() if key for v in g[1:]}
-        if pairs:
-            free_text = s.present and s.distinct / s.present > SPELLING_FREE_TEXT_SHARE
-            ordered = sorted(pairs, key=lambda v: -int(s.counts[v]))
-            title = (
-                f"Possible spelling variants in '{s.name}'"
-                if free_text
-                else f"Same value written differently in '{s.name}'"
-            )
-            findings.append(Finding(
-                "spelling", s.name, title,
-                "Equal but for case, accents or punctuation. Kept: the most frequent spelling."
-                + (" Mostly distinct texts: two spellings may be two different things."
-                   if free_text else ""),
-                int(s.counts[list(pairs)].sum()), "cells", _changes(pairs, s.counts),
-                (Choice("apply", "Unify", ops.MapValues(s.name, tuple(pairs.items()))),),
-                SKIP if free_text else "apply",
-                changes=tuple((v, pairs[v], int(s.counts[v])) for v in ordered),
+        for value in counts:  # most frequent first
+            # Nothing left to compare ("?", a text in another alphabet): a group of its own.
+            # The space keeps it apart from the plain spellings, which never start with one.
+            groups.setdefault(_plain(value) or f" {value}", []).append(value)
+        variants = [g for g in groups.values() if len(g) > 1]
+        if not variants:
+            continue
+        # NFC: an accent stored apart from its letter would start a new word in Title Case.
+        base = {
+            value: unicodedata.normalize("NFC", _base_spelling(group, counts))
+            for group in groups.values()
+            for value in group
+        }
+        choices = []
+        for action, label, write in LETTER_CASES:
+            pairs = tuple((v, new) for v, b in base.items() if (new := write(b)) != v)
+            choices.append(Choice(
+                action, label, ops.MapValues(s.name, pairs),
+                affected=sum(counts[v] for v, _ in pairs),
             ))  # fmt: skip
+        variants.sort(key=lambda g: -sum(counts[v] for v in g))
+        several = {v for g in variants for v in g}
+        rows = [
+            Respelling(v, counts[v], v in several, tuple(w(base[v]) for _, _, w in LETTER_CASES))
+            for v in [*(v for g in variants for v in g), *(v for v in base if v not in several)]
+        ]
+        findings.append(Finding(
+            "spelling", s.name, f"Possible spelling variants in '{s.name}'",
+            "Equal but for case, accents or punctuation. Choosing a case writes the whole "
+            "column in it.",
+            sum(counts[v] for g in variants for v in g[1:]), "cells",
+            tuple(" / ".join(map(_q, g)) for g in variants[:EXAMPLES]),
+            tuple(choices), SKIP,
+            respellings=tuple(r for r in rows if r.variant or set(r.becomes) != {r.written}),
+        ))  # fmt: skip
     return findings
 
 
@@ -576,15 +640,16 @@ def useless_columns(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Fi
         if s.rows == 0:
             continue
         if s.present == 0:
-            title, reason = f"Drop '{s.name}' (empty)", "Every value is missing."
+            what, reason, emphasis = "Empty", "Every value is missing.", ()
         elif s.distinct == 1 and s.missing == 0:
-            only = s.counts.index[0] if s.counts is not None else s.min
-            title, reason = f"Drop '{s.name}' (always {_q(only)})", "The same value in every row."
+            only = _q(s.counts.index[0] if s.counts is not None else s.min)
+            what, reason, emphasis = "Constant", f"The same value in every row: {only}.", (only,)
         else:
             continue
         findings.append(Finding(
-            "useless", s.name, title, reason, 1, "columns", (),
+            "useless", s.name, f"Drop '{s.name}': {what}", reason, 1, "columns", (),
             (Choice("drop_column", "Drop it", ops.DropColumns((s.name,))),), "drop_column",
+            emphasis=emphasis,
         ))  # fmt: skip
     return findings
 
@@ -694,7 +759,7 @@ ACTIONS: Mapping[str, tuple[str, ...]] = {
     "names": ("apply",),
     "spaces": ("apply",),
     "markers": ("apply",),
-    "spelling": ("apply",),
+    "spelling": tuple(action for action, _, _ in LETTER_CASES),
     "boolean": ("apply",),
     "numbers": ("apply",),
     "sentinels": ("set_missing",),

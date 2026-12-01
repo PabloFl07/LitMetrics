@@ -60,7 +60,7 @@ def draw(rules_df: pd.DataFrame, steps: tuple[Step, ...]) -> None:
     if not checks:
         ruleset_panel.empty_state(
             "clean_column_rules_empty",
-            "None yet: add what you know about this data, such as a range of ages.",
+            "None yet: add what you know about this data.",
         )
     off = state.get_clean_checks_off()
     # A rule that could not be checked has a step, but matched nothing.
