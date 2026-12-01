@@ -13,13 +13,13 @@ seeded from the rules in use when the dialog opens (``open_editor``, a callback)
 row is added. Widgets are never given a value when drawn: they read it from their key.
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 import pandas as pd
 import streamlit as st
 
 from litmetrics.core.clean import domain, phrasing
-from litmetrics.core.clean.engine import Step, steps_by_check
+from litmetrics.core.clean.engine import Step, split_variants, steps_by_check
 from litmetrics.core.clean.ops import CHECK_OPS, COMPARISONS, Check
 from litmetrics.ui import state, text
 from litmetrics.ui.pages.clean import ruleset_panel
@@ -30,6 +30,8 @@ _COLUMN = "column"
 _TARGETS = (_VALUE, _COLUMN)
 # Fields of a rule, one widget each.
 _FIELDS = ("column", "op", "target", "value", "other")
+# Spellings named in the warning about variants, for each rule.
+_VARIANTS_SHOWN = 5
 # Operator of a new rule.
 _NEW_OP = ">="
 # Key of the Apply button.
@@ -56,7 +58,7 @@ def draw(rules_df: pd.DataFrame, steps: tuple[Step, ...]) -> None:
             "Edit", icon=":material/edit:", type="tertiary", key="clean_column_rules_edit",
             on_click=open_editor,
         ):  # fmt: skip
-            _editor(rules_df)
+            _editor(rules_df, steps)
     if not checks:
         ruleset_panel.empty_state(
             "clean_column_rules_empty",
@@ -77,6 +79,25 @@ def draw(rules_df: pd.DataFrame, steps: tuple[Step, ...]) -> None:
     if left_out := state.get_clean_left_out():
         with st.expander(f"{len(left_out)} of the ruleset left out", icon=":material/warning:"):
             st.markdown("\n".join(f"- {text.md(note)}" for note in left_out))
+
+
+def variants_warning(checks: Iterable[Check], steps: tuple[Step, ...]) -> None:
+    """Warn about the rules of ``checks`` whose result depends on spelling variants not
+    resolved in ``steps``, with the spellings each one tells apart. Nothing when there is none."""
+    lines = []
+    for check in checks:
+        if spellings := split_variants(check, steps):
+            shown = ", ".join(f"'{text.md(s)}'" for s in spellings[:_VARIANTS_SHOWN])
+            more = len(spellings) - _VARIANTS_SHOWN
+            sentence = ruleset_panel.sentence_md(phrasing.check_sentence(check))
+            lines.append(f"- {sentence}: {shown}{f' and {more:,} more' if more > 0 else ''}")
+    if lines:
+        st.warning(
+            "**Spelling variants can affect these rules.** They ignore the case, but not "
+            "accents or punctuation, so they treat these spellings as different values. "
+            "Resolve the variants in Steps before applying the rules.\n\n" + "\n".join(lines),
+            icon=":material/warning:",
+        )
 
 
 # Callbacks: they seed and drop the widgets of the rows
@@ -164,15 +185,16 @@ def _validate(df: pd.DataFrame) -> tuple[list[Check], list[str]]:
 
 
 @st.dialog("Column rules", width="large", icon=":material/gavel:")
-def _editor(rules_df: pd.DataFrame) -> None:
-    """One row per rule, an Add button and the Apply button."""
+def _editor(rules_df: pd.DataFrame, steps: tuple[Step, ...]) -> None:
+    """One row per rule, an Add button, what is wrong or may be, and the Apply button."""
     if state.get_widget(_APPLY):
         # Applied by the button's callback: rerun the whole page, which closes the dialog.
         st.rerun()
     st.caption(
         "Filter the values of a specific column: compare them with a value or with another "
         "column. Values that break a rule are made missing, unless you choose another action "
-        "in Steps. Rules are checked after the Text and Types steps."
+        "in Steps. Rules are checked after the Text and Types steps. Text is compared "
+        "ignoring the case, except in *pattern*."
     )
     names = [str(n) for n in rules_df.columns]
     for rid in state.get_domain_editor():
@@ -181,7 +203,8 @@ def _editor(rules_df: pd.DataFrame) -> None:
         "Add rule", icon=":material/add:", key="clean_check_add", on_click=_add,
         args=(names[0],), disabled=not names,
     )  # fmt: skip
-    _, errors = _validate(rules_df)
+    checks, errors = _validate(rules_df)
+    variants_warning(checks, steps)
     if errors:
         st.error("\n".join(f"- {text.md(e)}" for e in errors), icon=":material/error:")
     st.button(

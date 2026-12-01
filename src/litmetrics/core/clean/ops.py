@@ -32,6 +32,8 @@ COMPARISONS = (">", ">=", "<", "<=", "==", "!=")
 # Every operator of a ``Check``. ``between`` takes (low, high), both included; ``in`` /
 # ``not_in`` a tuple of values; ``pattern`` a regular expression the whole text must match.
 CHECK_OPS = (*COMPARISONS, "between", "in", "not_in", "pattern")
+# Those that look for whole values: on text, a column rule ignores the case.
+EQUALITY_OPS = ("==", "!=", "in", "not_in")
 
 
 def _as_column_type(column: pd.Series, value: Scalar) -> Any:
@@ -111,6 +113,10 @@ class Check:
     Compared with ``value``, or with column ``other`` when it is set (a rule between columns).
     Missing values never break a check: whether a value may be missing is another question.
 
+    A column rule (``broken``) ignores the case of text in ``EQUALITY_OPS``: "VIGO" meets
+    ``city == Vigo``. Accents and punctuation count, and so does the case in ``pattern``. The
+    condition of a general rule on each value (``holds``) compares text as written.
+
     Attributes:
         column: The column checked.
         op: One of ``CHECK_OPS``.
@@ -142,6 +148,14 @@ class Check:
         """Whether a breaking value has a nearest allowed value (a bound to move it to)."""
         return self.op in (">", ">=", "<", "<=", "between")
 
+    @property
+    def texts(self) -> frozenset[str]:
+        """The texts an equality check looks for, casefolded; empty for any other check."""
+        if self.other is not None or self.op not in EQUALITY_OPS:
+            return frozenset()
+        values = self.value if isinstance(self.value, tuple) else (self.value,)
+        return frozenset(v.casefold() for v in values if isinstance(v, str))
+
     def broken(self, df: pd.DataFrame) -> pd.Series:
         """True on the rows whose value breaks the check (never on missing values)."""
         column = df[self.column]
@@ -150,7 +164,14 @@ class Check:
             ok = _compare(column, self.op, other)
             present = column.notna() & other.notna()
         else:
-            ok = self._holds(column)
+            if self.op in EQUALITY_OPS and vals.is_text(column):  # on the distinct texts (R-P5)
+                texts = self.texts
+                found = vals.spread(
+                    column, lambda u: u.str.casefold().isin(texts).astype("boolean")
+                )
+                ok = found if self.op in ("==", "in") else ~found
+            else:
+                ok = self._holds(column)
             present = column.notna()
         return present & ~ok.fillna(True).astype(bool)
 

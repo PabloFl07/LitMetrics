@@ -282,6 +282,13 @@ def _steps(run: CleanRun, ruleset: Ruleset) -> None:
             _rule(number, rule, decided, found_if_on(rule, run.steps))
     if checked:
         st.subheader(STAGE_TITLES[_COLUMN_RULES_STAGE], anchor=False)
+        off = state.get_clean_checks_off()
+        # A rule turned off or not checked finds nothing that variants could change.
+        in_use = (
+            check for check, step in checked
+            if check.text not in off and not (step is not None and step.finding.unchecked)
+        )  # fmt: skip
+        column_rules.variants_warning(in_use, run.steps)
         for check, step in checked:
             if step is not None:
                 _step(step, run, numbers, check)

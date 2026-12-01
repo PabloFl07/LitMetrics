@@ -7,7 +7,8 @@ Unlike general rules they name columns: they are saved in the ``column_rules`` o
 as the stages before left it: a rule is written for the columns as Types leaves them
 (``Cleaner.rules_frame``), true/false or numbers where the file had text. Values that
 break one are made missing unless the user picks another action for that rule (drop the rows,
-move the value to the limit, or only report).
+move the value to the limit, or only report). Text is compared without its case, except in
+``pattern`` (``ops.Check``).
 """
 
 from collections.abc import Iterable

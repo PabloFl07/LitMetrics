@@ -779,6 +779,36 @@ def steps_by_check(
     return tuple((check, found.get(text)) for text, check in unique.items())
 
 
+def split_variants(check: ops.Check, steps: tuple[Step, ...]) -> tuple[str, ...]:
+    """The spellings of one value that the column rule ``check`` tells apart: it looks for
+    some of them and not for the others ("A Coruña", not "A Coruna"), so what it finds
+    depends on how the value is written.
+
+    Returns:
+        Every spelling of those values, or () when there is none or a step of ``steps``
+        already wrote each value in one way. Spellings that only differ in case are never
+        told apart: the rule ignores it.
+    """
+    texts = check.texts
+    step = next(
+        (s for s in steps if s.finding.kind == "spelling" and s.finding.column == check.column),
+        None,
+    )
+    if not texts or step is None or step.applied:
+        return ()
+    # The spellings of one value become the same text, whatever the choice.
+    groups: dict[tuple[str, ...], list[str]] = {}
+    for respelling in step.finding.respellings:
+        if respelling.variant:
+            groups.setdefault(respelling.becomes, []).append(respelling.written)
+    return tuple(
+        written
+        for group in groups.values()
+        if len({w.casefold() in texts for w in group}) > 1
+        for written in group
+    )
+
+
 def replay(df: pd.DataFrame, applied: tuple[ops.Op, ...]) -> pd.DataFrame:
     """``df`` with the operations of a run applied in order: the same clean dataset."""
     for op in applied:
