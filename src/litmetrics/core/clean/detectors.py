@@ -65,15 +65,17 @@ FUTURE_MAX_SHARE = 0.05
 OUTLIER_Z = 4.5
 # Skewness of the center above which a positive column is judged on a log scale (incomes).
 LOG_SKEW = 0.75
-# Fewest distinct values for outliers to make sense (not on a 1-5 scale).
+# Fewest distinct values for the median and MAD to make sense (not on a 1-5 scale). Below it,
+# or when the MAD is 0, outliers are values behind a gap (``_gap_limits``).
 OUTLIER_MIN_DISTINCT = 20
-# Dates systems write for "no date".
-PLACEHOLDER_DATES = tuple(
-    pd.Timestamp(d)
-    for d in ("1899-12-30", "1899-12-31", "1900-01-01", "1970-01-01", "2099-12-31", "9999-12-31")
-)
-# Whole parts made only of nines (999 ... 999 999 999 999 999): sentinel numbers.
-_NINES = np.array([10**k - 1 for k in range(3, 16)], dtype="float64")
+# A gap sets values apart when it is wider than this many times the range of the rest...
+GAP_RANGES = 3
+# ...and at most this share of the values is beyond it, at each end.
+GAP_MAX_SHARE = 0.05
+# First and last moment of an acceptable date, both included (ISO text, as operations store
+# it). 1900-01-01 is out: it is what many systems write for "no date".
+DATE_MIN = "1900-01-02"
+DATE_MAX = "2100-12-31T23:59:59.999999"
 # Examples shown per finding.
 EXAMPLES = 5
 
@@ -413,45 +415,26 @@ def numbers_as_text(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Fi
 # Stage: invalid values
 
 
-def sentinels(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Finding]:
-    """Numbers made of nines (999, -9999, 99999.99) and placeholder dates."""
+def date_range(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Finding]:
+    """Dates outside ``DATE_MIN`` to ``DATE_MAX``, however many there are.
+
+    Nothing by default: they may be typos, but also historical data or "never expires"
+    (9999-12-31), so the user decides.
+    """
     findings = []
+    low, high = pd.Timestamp(DATE_MIN), pd.Timestamp(DATE_MAX)
     for s in stats.values():
-        column = df[s.name]
-        if s.kind == "number" and s.present and s.max is not None:
-            if max(abs(s.min), abs(s.max)) < _NINES[0]:  # type: ignore[arg-type]
-                continue
-            values = column.to_numpy(dtype="float64", na_value=np.nan)
-            size = np.abs(values)
-            whole = np.floor(size)
-            cents = np.round(size - whole, 2)
-            # Vectorized over the rows (R-P5): no Python loop over the distinct values.
-            hit = np.isin(whole, _NINES) & ((cents == 0) | (cents == 0.99))
-            # Far from the column: outside 3 IQR, or negative in a column of positives.
-            q1, q3 = np.nanquantile(values, [0.25, 0.75])
-            far = (values < q1 - 3 * (q3 - q1)) | (values > q3 + 3 * (q3 - q1))
-            if (s.nonnegative_share or 0) >= NONNEGATIVE_SHARE:
-                far |= values < 0
-            found = pd.Series(values[hit & far]).value_counts()
-            what = "Numbers made of nines (999), far from the rest"
-        elif s.kind == "date" and s.present:
-            dates = column.dropna()
-            odd = dates.isin(PLACEHOLDER_DATES) | (dates.dt.year < 1900) | (dates.dt.year > 2100)
-            found = dates[odd].value_counts()
-            what = "Dates written for 'no date' (1900-01-01, 9999-12-31)"
-        else:
+        if s.kind != "date" or not s.present or (s.min >= low and s.max <= high):
             continue
-        if found.empty:
-            continue
-        stored = tuple(
-            v.strftime("%Y-%m-%d") if isinstance(v, pd.Timestamp) else float(v) for v in found.index
-        )
+        op = ops.SetMissingOutside(s.name, DATE_MIN, DATE_MAX)
+        found = df.loc[op.rows(df).to_numpy(), s.name].value_counts()
         findings.append(Finding(
-            "sentinels", s.name, f"Placeholder values in '{s.name}'",
-            f"{what}: they mean 'unknown'.",
+            "date_range", s.name, f"Dates out of range in '{s.name}'",
+            "On or before 1900-01-01, or after 2100: typos, codes for 'no date' or 'no end', "
+            "or historical dates.",
             int(found.sum()), "cells", _counted(found),
-            (Choice("set_missing", "Make them missing", ops.SetMissing(s.name, stored)),),
-            "set_missing",
+            (Choice("set_missing", "Make missing", op),),
+            SKIP,
         ))  # fmt: skip
     return findings
 
@@ -478,20 +461,25 @@ def negatives(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Finding]
 
 
 def future_dates(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Finding]:
+    """Dates from tomorrow to ``DATE_MAX``, when they are few. Later ones are only found, and
+    changed, by ``date_range``: its choice to leave them holds here too."""
     findings = []
+    end_of_today = ctx.today.normalize() + pd.Timedelta(days=1) - pd.Timedelta(microseconds=1)
     for s in stats.values():
-        if s.kind != "date" or not s.present or s.max is None or s.max <= ctx.today:
+        if s.kind != "date" or not s.present or s.max is None or s.max <= end_of_today:
             continue
-        column = df[s.name]
-        found = column[column > ctx.today].value_counts()
-        if found.sum() > FUTURE_MAX_SHARE * s.present:
+        op = ops.Where(
+            ops.SetMissingOutside(s.name, high=end_of_today.isoformat()),
+            ops.Check(s.name, "<=", DATE_MAX),
+        )
+        found = df.loc[op.rows(df).to_numpy(), s.name].value_counts()
+        if found.empty or found.sum() > FUTURE_MAX_SHARE * s.present:
             continue
-        today = ctx.today.strftime("%Y-%m-%d")
         findings.append(Finding(
             "future", s.name, f"Dates in the future in '{s.name}'",
-            f"After {today}, in a column of past dates.",
+            f"After {_q(ctx.today)}, in a column of past dates.",
             int(found.sum()), "cells", _counted(found),
-            (Choice("set_missing", "Make missing", ops.SetMissingOutside(s.name, high=today)),),
+            (Choice("set_missing", "Make missing", op),),
             "set_missing",
         ))  # fmt: skip
     return findings
@@ -544,33 +532,94 @@ def domain(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Finding]:
 # Stage: outliers
 
 
+def _gap_limits(values: np.ndarray) -> tuple[float, float] | None:
+    """The lowest and highest of ``values`` once those behind a gap at either end are left
+    out, or None when there is no such gap.
+
+    A gap is wider than ``GAP_RANGES`` times the range of the rest, which keeps at least two
+    distinct values, and has at most ``GAP_MAX_SHARE`` of the values beyond it. Vectorized
+    over the distinct values (R-P5).
+    """
+    unique, counts = np.unique(values, return_counts=True)
+    if unique.size < 3:
+        return None
+    last = unique.size - 1
+    gaps = np.diff(unique)
+    upto = np.cumsum(counts)
+    allowed = GAP_MAX_SHARE * values.size
+    # The narrowest rest: the last position with few values before and the first with few after.
+    first = int(np.flatnonzero(np.append(0, upto[:-1]) <= allowed)[-1])
+    final = int(np.flatnonzero(values.size - upto <= allowed)[0])
+
+    def widen(inner_start: int, inner_end: int) -> tuple[int, int]:
+        starts = np.arange(1, inner_start + 1)
+        ends = np.arange(inner_end, last)
+        # Each end is judged without what is left out at the other: a -999 widens the range
+        # and would hide a 999. From the narrowest rest, each turn can only widen it.
+        start, end = inner_start, inner_end
+        while True:
+            fits = ends[gaps[ends] > GAP_RANGES * (unique[ends] - unique[start])]
+            new_end = int(fits[0]) if fits.size else last
+            fits = starts[gaps[starts - 1] > GAP_RANGES * (unique[new_end] - unique[starts])]
+            new_start = int(fits[-1]) if fits.size else 0
+            if (new_start, new_end) == (start, end):
+                return start, end
+            start, end = new_start, new_end
+
+    # One value with almost every row is the whole narrowest rest: it takes a neighbor.
+    cores = [(first, final)] if first < final else [(first - 1, first), (first, first + 1)]
+    start, end = min(
+        (widen(i, j) for i, j in cores if i >= 0 and j <= last),
+        key=lambda found: unique[found[1]] - unique[found[0]],
+    )
+    if (start, end) == (0, last):
+        return None
+    return float(unique[start]), float(unique[end])
+
+
 def outliers(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Finding]:
-    """Values far from the median in robust units; on a log scale for skewed positives."""
+    """Values far from the median in robust units; on a log scale for skewed positives.
+
+    Where that says nothing (few distinct values, or a MAD of 0 because most rows share one
+    value), values set apart by a gap (``_gap_limits``).
+    """
     findings = []
     for s in stats.values():
-        if s.kind != "number" or s.distinct < OUTLIER_MIN_DISTINCT or s.median is None:
+        if s.kind != "number" or s.median is None:
             continue
-        log = (s.min or 0) >= 0 and (s.skew or 0) > LOG_SKEW
         values = df[s.name].to_numpy(dtype="float64", na_value=np.nan)
         values = values[~np.isnan(values)]
-        scaled = np.log1p(values) if log else values
-        median = float(np.median(scaled)) if log else s.median
-        spread = 1.4826 * (float(np.median(np.abs(scaled - median))) if log else s.mad or 0.0)
+        spread = 0.0
+        if s.distinct >= OUTLIER_MIN_DISTINCT:
+            log = (s.min or 0) >= 0 and (s.skew or 0) > LOG_SKEW
+            scaled = np.log1p(values) if log else values
+            median = float(np.median(scaled)) if log else s.median
+            spread = 1.4826 * (float(np.median(np.abs(scaled - median))) if log else s.mad or 0.0)
         if spread == 0:
-            continue
-        low, high = median - OUTLIER_Z * spread, median + OUTLIER_Z * spread
-        if log:
-            low, high = float(np.expm1(low)), float(np.expm1(high))
-        if (s.min or 0) >= 0:
-            low = max(low, 0.0)
-        low, high = round(low, 2), round(high, 2)
+            limits = _gap_limits(values)
+            if limits is None:
+                continue
+            low, high = limits  # values of the column: rounded, they could leave themselves out
+            threshold = f"{GAP_RANGES} times"
+            why = f"Separated from the rest by more than {threshold} its range."
+        else:
+            low, high = median - OUTLIER_Z * spread, median + OUTLIER_Z * spread
+            if log:
+                low, high = float(np.expm1(low)), float(np.expm1(high))
+            if (s.min or 0) >= 0:
+                low = max(low, 0.0)
+            low, high = round(low, 2), round(high, 2)
+            threshold = str(OUTLIER_Z)
+            why = (
+                f"More than {threshold} robust deviations from the median"
+                f"{' (log scale)' if log else ''}."
+            )
         far = values[(values < low) | (values > high)]
         if far.size == 0:
             continue
         findings.append(Finding(
             "outliers", s.name, f"Outliers in '{s.name}'",
-            f"Outside {_q(low)} to {_q(high)}. More than {OUTLIER_Z} robust deviations from the "
-            f"median{' (log scale)' if log else ''}.",
+            f"Outside {_q(low)} to {_q(high)}. {why}",
             int(far.size), "cells", _counted(pd.Series(far).value_counts()),
             (
                 Choice("set_missing", "Make missing", ops.SetMissingOutside(s.name, low, high)),
@@ -578,7 +627,7 @@ def outliers(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Finding]:
                 Choice("clip", "Move to the limit", ops.Clip(s.name, low, high)),
             ),
             SKIP,
-            emphasis=(_q(low), _q(high), str(OUTLIER_Z)),
+            emphasis=(_q(low), _q(high), threshold),
         ))  # fmt: skip
     return findings
 
@@ -729,7 +778,7 @@ STAGES: tuple[tuple[str, tuple[Detector, ...]], ...] = (
     )),
     ("types", (Detector("boolean", yes_no), Detector("numbers", numbers_as_text))),
     ("invalid", (
-        Detector("sentinels", sentinels), Detector("negatives", negatives),
+        Detector("date_range", date_range), Detector("negatives", negatives),
         Detector("future", future_dates, uses=("today",)),
     )),
     ("domain", (Detector("domain", domain, uses=("domain",)),)),
@@ -762,7 +811,7 @@ ACTIONS: Mapping[str, tuple[str, ...]] = {
     "spelling": tuple(action for action, _, _ in LETTER_CASES),
     "boolean": ("apply",),
     "numbers": ("apply",),
-    "sentinels": ("set_missing",),
+    "date_range": ("set_missing",),
     "negatives": ("set_missing", "drop_rows"),
     "future": ("set_missing",),
     "domain": ("set_missing", "drop_rows", "clip"),

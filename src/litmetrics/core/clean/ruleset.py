@@ -696,9 +696,9 @@ def standard_ruleset() -> Ruleset:
     """The ruleset shipped with litmetrics (``rulesets/standard.json``).
 
     No rule names a column. What it does not decide is decided by each detector's default
-    (``detectors.py``): fix what is certainly wrong (spaces, "n/a" as text, 999, duplicate
-    rows), never outliers, and never fill or drop missing values. Its limits let rules and
-    defaults drop at most 10 % of the rows and change 30 % of the cells.
+    (``detectors.py``): fix what is certainly wrong (spaces, "n/a" as text, duplicate
+    rows), never outliers or dates out of range, and never fill or drop missing values. Its
+    limits let rules and defaults drop at most 10 % of the rows and change 30 % of the cells.
     """
     text = resources.files(_BUILT_IN).joinpath(f"{STANDARD}.json").read_text("utf-8")
     return parse_ruleset(text, f"{STANDARD}.json")

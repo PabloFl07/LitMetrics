@@ -400,7 +400,7 @@ class ToNumber(Op):
 
 @dataclass(frozen=True)
 class SetMissing(Op):
-    """Make these exact values missing (sentinels: 999, "1899-12-31")."""
+    """Make these exact values missing (infrequent categories)."""
 
     column: str
     values: tuple[Scalar, ...]

@@ -5,7 +5,7 @@
 
 The stages always run in this order (``detectors.STAGES``), whatever the ruleset says:
 - Text before types and duplicates: " Vigo" and "VIGO" hide repeated rows and categories.
-- Invalid values and domain rules before outliers: a 999 widens the spread and hides them.
+- Invalid values and domain rules before outliers: wrong values widen the spread and hide them.
 - Columns after values: a column is only constant once its spellings are unified.
 - Missing values after all of those: each of them can make more.
 - Column names last: column rules and every other stage name columns as the dataset was
