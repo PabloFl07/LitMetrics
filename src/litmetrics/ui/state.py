@@ -52,6 +52,13 @@ State kept per browser session:
                 is saved. Kept when the dataset changes.
     clean_draft_source  Selector id of the ruleset ``clean_draft`` was taken from: when the
                 selection differs, the page takes the chosen ruleset again.
+    clean_rules_off  General rules of ``clean_draft`` turned off in Steps, by their sentence
+                (``Rule.text``). Apart from the ruleset: turning one off does not edit it and
+                is not saved with it. Cleared when another ruleset is chosen, kept when the
+                dataset changes; a rule edited or removed leaves it.
+    clean_checks_off  Column rules of ``clean_domain`` turned off in Steps, by their text
+                (``Check.text``); not saved either. Cleared when the dataset changes or the
+                ruleset chosen brings its own; a rule edited or removed leaves it.
     clean_messages  What the last ruleset action said (``(level, text)``), shown once.
     clean_editor  Rows of the general rules editor: one id per rule, in order. Each id
                 names the widgets of one rule.
@@ -93,6 +100,8 @@ _CLEAN_DOMAIN_FOR = "clean_domain_for"
 _CLEAN_LEFT_OUT = "clean_left_out"
 _CLEAN_DRAFT = "clean_draft"
 _CLEAN_DRAFT_SOURCE = "clean_draft_source"
+_CLEAN_RULES_OFF = "clean_rules_off"
+_CLEAN_CHECKS_OFF = "clean_checks_off"
 _CLEAN_MESSAGES = "clean_messages"
 _CLEAN_EDITOR = "clean_editor"
 _CLEAN_EDITOR_NEXT = "clean_editor_next"
@@ -151,6 +160,8 @@ def _defaults() -> dict[str, Any]:
         _CLEAN_LEFT_OUT: (),
         _CLEAN_DRAFT: None,
         _CLEAN_DRAFT_SOURCE: None,
+        _CLEAN_RULES_OFF: frozenset(),
+        _CLEAN_CHECKS_OFF: frozenset(),
         _CLEAN_MESSAGES: (),
         _CLEAN_EDITOR: (),
         _CLEAN_EDITOR_NEXT: 0,
@@ -570,8 +581,26 @@ def get_clean_domain() -> tuple[Check, ...]:
 
 
 def set_clean_domain(checks: Iterable[Check]) -> None:
-    """Apply new column rules."""
-    st.session_state[_CLEAN_DOMAIN] = tuple(checks)
+    """Apply new column rules. Rules turned off that are no longer there are forgotten."""
+    checks = tuple(checks)
+    st.session_state[_CLEAN_DOMAIN] = checks
+    st.session_state[_CLEAN_CHECKS_OFF] &= {check.text for check in checks}
+
+
+def get_clean_checks_off() -> frozenset[str]:
+    """The column rules turned off, by their text (``Check.text``)."""
+    return st.session_state[_CLEAN_CHECKS_OFF]
+
+
+def set_clean_check_on(check: str, on: bool) -> None:
+    """Turn the column rule with text ``check`` on or off."""
+    off = st.session_state[_CLEAN_CHECKS_OFF]
+    st.session_state[_CLEAN_CHECKS_OFF] = off - {check} if on else off | {check}
+
+
+def clear_clean_checks_off() -> None:
+    """Turn every column rule on."""
+    st.session_state[_CLEAN_CHECKS_OFF] = frozenset()
 
 
 def get_domain_editor() -> tuple[int, ...]:
@@ -621,10 +650,28 @@ def clean_draft_source() -> str | None:
 
 def set_clean_draft(ruleset: Ruleset, source: str | None = None) -> None:
     """Make ``ruleset`` the one being edited; ``source`` is the selector id it was taken
-    from (None: the same as before, an edit)."""
+    from (None: the same as before, an edit). Rules turned off that it no longer has are
+    forgotten."""
     st.session_state[_CLEAN_DRAFT] = ruleset
+    st.session_state[_CLEAN_RULES_OFF] &= {rule.text for rule in ruleset.rules}
     if source is not None:
         st.session_state[_CLEAN_DRAFT_SOURCE] = source
+
+
+def get_clean_rules_off() -> frozenset[str]:
+    """The general rules turned off, by their sentence (``Rule.text``)."""
+    return st.session_state[_CLEAN_RULES_OFF]
+
+
+def set_clean_rule_on(rule: str, on: bool) -> None:
+    """Turn the general rule with sentence ``rule`` on or off."""
+    off = st.session_state[_CLEAN_RULES_OFF]
+    st.session_state[_CLEAN_RULES_OFF] = off - {rule} if on else off | {rule}
+
+
+def clear_clean_rules_off() -> None:
+    """Turn every general rule on."""
+    st.session_state[_CLEAN_RULES_OFF] = frozenset()
 
 
 def set_clean_messages(messages: Iterable[tuple[str, str]]) -> None:
@@ -665,6 +712,7 @@ def _reset_dependent_state() -> None:
     st.session_state[_CHART_FILTERS] = ()
     st.session_state[_CLEAN_DECISIONS] = {}
     st.session_state[_CLEAN_DOMAIN] = ()
+    st.session_state[_CLEAN_CHECKS_OFF] = frozenset()
     st.session_state[_CLEAN_DOMAIN_EDITOR] = ()
     st.session_state[_CLEAN_DOMAIN_FOR] = None
     st.session_state[_CLEAN_LEFT_OUT] = ()

@@ -12,7 +12,7 @@ from typing import Any
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from litmetrics.core import report as quality_report
-from litmetrics.core.clean.engine import APPLIED, LEFT, PENDING, UNCHECKED, CleanRun, Step
+from litmetrics.core.clean.engine import APPLIED, LEFT, OFF, PENDING, UNCHECKED, CleanRun, Step
 from litmetrics.core.clean.stats import ColumnStats
 
 
@@ -105,7 +105,12 @@ def _label(step: Step) -> str:
     if step.status == APPLIED:
         choice = step.finding.choice(step.action)
         return choice.label if choice is not None else step.action
-    other = {LEFT: "Left as it is", PENDING: "Nothing: not decided", UNCHECKED: "Not checked"}
+    other = {
+        LEFT: "Left as it is",
+        PENDING: "Nothing: not decided",
+        OFF: "Nothing: rule turned off",
+        UNCHECKED: "Not checked",
+    }
     if step.status in other:
         return other[step.status]
     choice = step.finding.choice(step.chosen)

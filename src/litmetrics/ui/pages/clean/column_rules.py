@@ -19,6 +19,7 @@ import pandas as pd
 import streamlit as st
 
 from litmetrics.core.clean import domain, phrasing
+from litmetrics.core.clean.engine import Step, steps_by_check
 from litmetrics.core.clean.ops import CHECK_OPS, COMPARISONS, Check
 from litmetrics.ui import state, text
 from litmetrics.ui.pages.clean import ruleset_panel
@@ -40,12 +41,13 @@ def _key(rid: int, field: str) -> str:
     return state.widget_key(f"clean_check_{rid}_{field}")
 
 
-def draw(rules_df: pd.DataFrame) -> None:
+def draw(rules_df: pd.DataFrame, steps: tuple[Step, ...]) -> None:
     """The column rules in use, one card each like the general rules, under a header with
     their count and the button that edits them, then the rules left out.
 
     ``rules_df`` is the dataset as the rules see it (``Cleaner.rules_frame``): after the
-    Types stage, so a yes/no column is true/false and numbers written as text are numbers."""
+    Types stage, so a yes/no column is true/false and numbers written as text are numbers.
+    ``steps`` are those of the run: which rules some value breaks."""
     checks = state.get_clean_domain()
     with st.container(horizontal=True, horizontal_alignment="distribute",
                       vertical_alignment="center"):  # fmt: skip
@@ -60,9 +62,18 @@ def draw(rules_df: pd.DataFrame) -> None:
             "clean_column_rules_empty",
             "None yet: add what you know about this data, such as a range of ages.",
         )
+    off = state.get_clean_checks_off()
+    # A rule that could not be checked has a step, but matched nothing.
+    matched = {
+        check.text
+        for check, step in steps_by_check(checks, steps)
+        if step is not None and not step.finding.unchecked
+    }
     for i, check in enumerate(checks):
-        with st.container(border=True, key=f"clean_column_rule_{i}"):
-            st.markdown(ruleset_panel.sentence_md(phrasing.check_sentence(check)))
+        ruleset_panel.rule_card(
+            "column", i, phrasing.check_sentence(check), on=check.text not in off,
+            matched=check.text in matched,
+        )  # fmt: skip
     if left_out := state.get_clean_left_out():
         with st.expander(f"{len(left_out)} of the ruleset left out", icon=":material/warning:"):
             st.markdown("\n".join(f"- {text.md(note)}" for note in left_out))
@@ -159,12 +170,9 @@ def _editor(rules_df: pd.DataFrame) -> None:
         # Applied by the button's callback: rerun the whole page, which closes the dialog.
         st.rerun()
     st.caption(
-        "Values that break a rule are made missing; in Steps you can drop their rows, move "
-        "them to the limit or only report them instead. Values: `0, 120` for between, "
-        "`a, b, c` for in, dates as `2024-12-31`. Pick *column* to compare with another "
-        "column (>=, <...) instead of a value. Rules are checked after the Text and Types "
-        "steps: a yes/no column takes `true` or `false`, and numbers written as text are "
-        "numbers."
+        "Filter the values of a specific column: compare them with a value or with another "
+        "column. Values that break a rule are made missing, unless you choose another action "
+        "in Steps. Rules are checked after the Text and Types steps."
     )
     names = [str(n) for n in rules_df.columns]
     for rid in state.get_domain_editor():

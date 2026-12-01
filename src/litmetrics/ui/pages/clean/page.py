@@ -13,12 +13,15 @@ the export dialog. The history is shown even without a dataset, so the reports o
 work can still be downloaded.
 """
 
+from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 from functools import partial
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+from streamlit.delta_generator import DeltaGenerator
 
 from litmetrics.config import CleanConfig
 from litmetrics.core.clean import phrasing, report
@@ -31,12 +34,14 @@ from litmetrics.core.clean.engine import (
     BY_USER,
     LEFT,
     NOT_APPLIED,
+    OFF,
     PENDING,
     UNCHECKED,
     Cleaner,
     CleanRun,
     Outcome,
     Step,
+    found_if_on,
     steps_by_check,
     steps_by_rule,
 )
@@ -68,10 +73,13 @@ _STATUS = {
     LEFT: ":gray-badge[Left as is]",
     PENDING: ":gray-badge[Not applied]",
     NOT_APPLIED: ":gray-badge[Not applied]",
+    OFF: ":gray-badge[Not applied]",
     UNCHECKED: ":orange-badge[Not checked]",
 }
 # What the action selector says while it has nothing chosen (``_action``).
 _UNDECIDED = "Choose an action"
+# Note of a step decided by a rule when the user chose the same (``Step.confirmed``).
+_CONFIRMED = "You chose this too. Your choice stays if the rule no longer decides."
 # Badge of a finding whose result earlier applied steps changed (``Step.after``). Not
 # "primary": too dark to read on a dark background.
 _AFFECTED_COLOR = "blue"
@@ -81,6 +89,8 @@ _ACTION_WIDTH = 200
 # Stage of the findings of the column rules: drawn under "Rules" with the general rules, not
 # among the autodetected findings.
 _COLUMN_RULES_STAGE = "domain"
+# Widths inside the expander of a rule: its text, and "Active" in the top right corner.
+_RULE_LAYOUT = (4, 1)
 # Widths of the main column and the side panel.
 _LAYOUT = (2, 1)
 
@@ -102,14 +112,14 @@ def clean_page() -> None:
         # Column rules are validated on the dataset as they will see it: after Types.
         ruleset, error = ruleset_panel.prepare(dataset_id, partial(_rules_frame, cleaner))
         rules_df = _rules_frame(cleaner, ruleset)
-        run = cleaner.run(ruleset, state.get_clean_domain(), state.get_clean_decisions())
+        run = cleaner.run(_with_off(ruleset), state.get_clean_domain(), state.get_clean_decisions())
     main, side = st.columns(_LAYOUT, gap="medium")
     with side, st.container(key="clean_side"):
         _summary(run, dataset)
         _actions(run, dataset)
         st.divider()
-        ruleset_panel.draw(ruleset, error, rules_df)
-        column_rules.draw(rules_df)
+        ruleset_panel.draw(ruleset, error, rules_df, run.steps)
+        column_rules.draw(rules_df, run.steps)
     with main:
         # on_change="rerun": only the open tab runs (R-E1).
         steps, downloads = st.tabs(
@@ -130,7 +140,15 @@ def clean_page() -> None:
 
 def _rules_frame(cleaner: Cleaner, ruleset: Ruleset) -> pd.DataFrame:
     """The dataset as the column rules see it with ``ruleset`` and the user's decisions."""
-    return cleaner.rules_frame(ruleset, state.get_clean_decisions())
+    return cleaner.rules_frame(_with_off(ruleset), state.get_clean_decisions())
+
+
+def _with_off(ruleset: Ruleset) -> Ruleset:
+    """``ruleset`` with the rules turned off, for a run. Only for that: the ruleset being
+    edited does not have them."""
+    return replace(
+        ruleset, rules_off=state.get_clean_rules_off(), checks_off=state.get_clean_checks_off()
+    )
 
 
 def _summary(run: CleanRun, dataset: LoadedDataset) -> None:
@@ -229,7 +247,7 @@ def _steps(run: CleanRun, ruleset: Ruleset) -> None:
     keep = {
         "All": lambda s: True,
         "Applied": lambda s: s.applied,
-        "Decided by you": lambda s: s.decided_by == BY_USER,
+        "Decided by you": lambda s: s.chosen_by_user,
     }[shown or _FILTERS[0]]
     numbers: dict[str, int] = {}
     for n, rule in enumerate(ruleset.rules, 1):
@@ -261,7 +279,7 @@ def _steps(run: CleanRun, ruleset: Ruleset) -> None:
     if rules:
         st.subheader("General rules", anchor=False)
         for number, rule, decided in rules:
-            _rule(number, rule, decided)
+            _rule(number, rule, decided, found_if_on(rule, run.steps))
     if checked:
         st.subheader(STAGE_TITLES[_COLUMN_RULES_STAGE], anchor=False)
         for check, step in checked:
@@ -277,12 +295,16 @@ def _steps(run: CleanRun, ruleset: Ruleset) -> None:
             _step(step, run, numbers)
 
 
-def _rule(number: int, rule: Rule, decided: tuple[Step, ...]) -> None:
+def _rule(number: int, rule: Rule, decided: tuple[Step, ...], if_on: tuple[Finding, ...]) -> None:
     """One general rule as an expander: its sentence and how many findings it applied to in
-    the header; inside, the rule as written in the editor, its reason and those findings,
-    each with what was done."""
+    the header; inside, its reason and those findings, each with what was done, and the
+    checkbox that turns it on or off. Turned off, the findings are those it would decide
+    (``if_on``)."""
+    on = rule.text not in state.get_clean_rules_off()
     applied = sum(s.applied for s in decided)
-    if not decided:
+    if not on:
+        tag = _STATUS[OFF]
+    elif not decided:
         tag = ":gray-badge[No match]"
     elif applied:
         tag = f":green-badge[Applied to {applied}]"
@@ -292,30 +314,68 @@ def _rule(number: int, rule: Rule, decided: tuple[Step, ...]) -> None:
         tag = ":gray-badge[Not applied]"
     label = f"{_sentence(phrasing.rule_sentence(rule))} :blue-badge[Rule {number}] {tag}"
     with st.expander(label, key=state.widget_key(f"clean_rule_step_{number}")):
-        st.markdown(f":material/rule: {text.code(rule.text)}")
+        about, corner = st.columns(_RULE_LAYOUT)
+    with corner, _right():
+        _active(f"clean_rule_on_{number}", rule.text, on, state.set_clean_rule_on)
+    with about:
         if rule.why:
             st.markdown(f":material/info: {text.md(rule.why)}")
-        if not decided:
+        if on:
+            lines = [f"{_found(step.finding)}, {_done(step)}" for step in decided]
+        else:
+            lines = [_found(finding) for finding in if_on]
+        if not lines:
             st.markdown("No finding of this dataset matches it.")
             return
-        lines = []
-        for step in decided:
-            finding = step.finding
-            if step.decided_by == BY_LIMIT:
-                done = "blocked by the ruleset's limits"
-            else:
-                done = {APPLIED: "applied", LEFT: "left as it is"}.get(step.status, "not applied")
-            lines.append(f"- {_title(finding)}: {_amount(finding.affected, finding.unit)}, {done}")
-        st.markdown("\n".join(lines))
+        st.markdown("\n".join(f"- {line}" for line in lines))
+
+
+def _found(finding: Finding) -> str:
+    """Markdown of ``finding`` in the list of a rule: its title and how much it touches."""
+    return f"{_title(finding)}: {_amount(finding.affected, finding.unit)}"
+
+
+def _done(step: Step) -> str:
+    """What was done about ``step``, in the list of the rule that decided it."""
+    if step.decided_by == BY_LIMIT:
+        return "blocked by the ruleset's limits"
+    return {APPLIED: "applied", LEFT: "left as it is"}.get(step.status, "not applied")
+
+
+def _active(name: str, rule: str, on: bool, turn: Callable[[str, bool], None]) -> None:
+    """Checkbox, drawn inside ``_right``, that turns the rule with text ``rule`` on or off
+    with ``turn`` (``state.set_clean_rule_on`` or ``set_clean_check_on``), without editing it.
+
+    Its value is set before each draw: another rule may take the place its key (``name``)
+    stands for, and Streamlit drops it while the Steps tab is closed."""
+    key = state.widget_key(name)
+    state.set_widget(key, on)
+    st.checkbox("Active", key=key, on_change=_turn, args=(rule, key, turn), width="content")
+
+
+def _turn(rule: str, key: str, turn: Callable[[str, bool], None]) -> None:
+    """Turn ``rule`` on or off, as its checkbox says (a callback)."""
+    turn(rule, state.widget_value(key))
+
+
+def _check_active(check: Check) -> None:
+    """The "Active" checkbox of a column rule."""
+    on = check.text not in state.get_clean_checks_off()
+    _active(f"clean_check_on_{check.text}", check.text, on, state.set_clean_check_on)
 
 
 def _check_without_step(check: Check) -> None:
     """One column rule that no value breaks, as an expander: it has no finding to show."""
-    label = f"{_sentence(phrasing.check_sentence(check))} :gray-badge[No match]"
+    off = check.text in state.get_clean_checks_off()
+    tag = _STATUS[OFF] if off else ":gray-badge[No match]"
+    label = f"{_sentence(phrasing.check_sentence(check))} {tag}"
     with st.expander(label, key=state.widget_key(f"clean_rule_step_column_{check.text}")):
-        st.markdown(
-            "No value breaks this rule after the steps before it. Missing values are not checked."
-        )
+        about, corner = st.columns(_RULE_LAYOUT)
+    with corner, _right():
+        _check_active(check)
+    about.markdown(
+        "No value breaks this rule after the steps before it. Missing values are not checked."
+    )
 
 
 def _sentence(sentence: phrasing.Sentence, end: str = "") -> str:
@@ -341,7 +401,8 @@ def _step(step: Step, run: CleanRun, numbers: dict[str, int], check: Check | Non
     """One finding as an expander: title and tags in the header; inside, the short reason,
     who decided and why, a button to see the steps that affected it and the selector of the
     action. With ``check``, the column rule the finding breaks, the title is the sentence of
-    the rule.
+    the rule, and its "Active" checkbox is in the top right corner, in one row with the
+    selector: the row takes the full width, over the text, so it also fits with Reset.
 
     Its content is always drawn, not only while open (``on_change="rerun"``): a lazy expander
     reruns the page on every click and its content arrives in jumps. The content is light, and
@@ -349,9 +410,10 @@ def _step(step: Step, run: CleanRun, numbers: dict[str, int], check: Check | Non
     """
     finding = step.finding
     done = _STATUS[step.status]
-    # Nobody decided a pending finding, nor one that could not be checked: no "who" tag.
+    # Nobody decided a pending finding, nor one that could not be checked, and nothing was
+    # decided for a rule turned off: no "who" tag.
     who = ""
-    if step.status not in (PENDING, UNCHECKED):
+    if step.status not in (PENDING, OFF, UNCHECKED):
         color = _DECIDED_BY[step.decided_by][1]
         who = f":{color}-badge[{text.md(_who(step, numbers))}] "
     # How much it touches, right after the title: inside the title's element (bold, or the
@@ -371,10 +433,17 @@ def _step(step: Step, run: CleanRun, numbers: dict[str, int], check: Check | Non
     affected = f":{_AFFECTED_COLOR}-badge[{len(step.after)}!] " if step.after else ""
     label = f"{title} {affected}{who}{done}"
     with st.expander(label, key=state.widget_key(f"clean_step_{finding.key}")):
-        about, decide = st.columns([4, 3], vertical_alignment="center")
+        if check is None:
+            about, decide = st.columns([4, 3], vertical_alignment="center")
+        elif finding.unchecked:  # no selector: its reason beside "Active"
+            about, decide = st.columns(_RULE_LAYOUT)
+        else:
+            decide, about = st.container(), st.container()
     # Body text, not captions: captions are small and grey, hard to read in a list of steps.
     with about:
-        st.markdown(text.md_bold(finding.reason, finding.emphasis))
+        # The reason of a broken column rule only repeats it as written: the title says it.
+        if check is None or finding.unchecked:
+            st.markdown(text.md_bold(finding.reason, finding.emphasis))
         if finding.changes:
             n = len(finding.changes)
             if st.button(
@@ -391,18 +460,21 @@ def _step(step: Step, run: CleanRun, numbers: dict[str, int], check: Check | Non
                 icon=":material/link:", type="tertiary",
             ):  # fmt: skip
                 _influences_dialog(finding, _influences(step, run, numbers), _loaded(step, run))
-        if step.rule:
-            st.markdown(f":material/rule: {text.md(step.rule)}")
         if step.why:
             st.markdown(f":material/info: {text.md(step.why)}")
-    # Right-aligned: the action sits at the edge of the expander, under its header's end.
-    with (
-        decide,
-        st.container(
-            horizontal=True, horizontal_alignment="right", vertical_alignment="center", gap="small"
-        ),
-    ):
+        if step.confirmed:
+            st.markdown(f":material/person: {_CONFIRMED}")
+    with decide, _right():
         _action(step)
+        if check is not None:
+            _check_active(check)
+
+
+def _right() -> DeltaGenerator:
+    """A row for the controls of an expander, at its right edge, under its header's end."""
+    return st.container(
+        horizontal=True, horizontal_alignment="right", vertical_alignment="center", gap="small"
+    )
 
 
 def _who(step: Step, numbers: dict[str, int]) -> str:
@@ -510,6 +582,10 @@ def _action(step: Step) -> None:
     """Selector of the action of a finding and, at its right, Reset: the way back to the
     ruleset's choice. Drawn inside a horizontal container.
 
+    Reset is also there when a rule decides the same as the user (``Step.confirmed``): the
+    user's choice is still kept, and would decide again without the rule. So it is for a
+    column rule turned off, whose selector shows what it would do but cannot be changed.
+
     The selector is empty while nobody has decided a finding whose default is to leave it
     (``PENDING``), and when the action chosen was not applied (``NOT_APPLIED``: a limit
     blocked it). Picking the option already shown changes nothing, so showing "Leave as it
@@ -528,8 +604,9 @@ def _action(step: Step) -> None:
         "Action", actions, index=None if empty else actions.index(step.chosen), key=key,
         format_func=labels.__getitem__, label_visibility="collapsed", placeholder=_UNDECIDED,
         on_change=_decide, args=(finding.key, key), width=_ACTION_WIDTH,
+        disabled=step.off,
     )  # fmt: skip
-    if step.decided_by == BY_USER:
+    if step.chosen_by_user:
         st.button(
             "Reset", key=state.widget_key(f"clean_reset_{finding.key}"),
             icon=":material/undo:", type="tertiary",

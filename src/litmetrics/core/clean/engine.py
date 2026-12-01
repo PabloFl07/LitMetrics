@@ -29,6 +29,10 @@ default; the ruleset's limits can then block what rules and defaults would chang
 a condition on each value (``value > 1000``) applies its action only to the values that meet
 it (``ops.Where``): only then is the data read to count them.
 
+A rule turned off (``Ruleset.rules_off``, ``checks_off``) changes nothing, but what it affects
+is still known: each step says which general rules would decide it if turned on
+(``Step.if_on``), and a column rule keeps its step, never applied (``Step.off``).
+
 Incremental: every state has a chained key (``checkpoints.chain_key``), and both states and
 detector results are kept in a ``Store`` under it. A new run with one decision changed reuses
 every detector result before that decision, and only computes the states it does not have:
@@ -63,6 +67,7 @@ APPLIED = "applied"  # its operation was applied
 LEFT = "left"  # the user or a rule chose to leave it as it is
 PENDING = "pending"  # nobody decided, and its default is to leave it: the user may decide
 NOT_APPLIED = "not_applied"  # an action was chosen, but a limit blocked it or nothing met it
+OFF = "off"  # a column rule turned off: what it would do is not applied
 UNCHECKED = "unchecked"  # a column rule that could not be checked: nothing to decide
 # Who decided a step (``Step.decided_by``).
 BY_USER, BY_RULE, BY_DEFAULT, BY_LIMIT = "user", "rule", "default", "limit"
@@ -141,6 +146,11 @@ class Step:
         op: The operation applied, or None when nothing was.
         chosen: The action decided, before a limit or a rule's condition on each value could
             leave it unapplied (``action`` is then ``SKIP``).
+        confirmed: For a step decided by a rule, whether the user chose the same action. That
+            choice is kept: it decides again if the rule stops doing so.
+        off: Whether it is of a column rule turned off: ``chosen`` is what it would do.
+        if_on: The general rules turned off that would decide it, each if only it were on:
+            (``Rule.text``, the finding with what the rule would touch).
     """
 
     stage: str
@@ -153,6 +163,15 @@ class Step:
     after: tuple[Influence, ...] = ()
     op: ops.Op | None = None
     chosen: str = ""
+    confirmed: bool = False
+    off: bool = False
+    if_on: tuple[tuple[str, Finding], ...] = ()
+
+    @property
+    def chosen_by_user(self) -> bool:
+        """Whether a choice of the user is kept here: it decided (or would, for a column rule
+        turned off), or agrees with the rule that did."""
+        return self.decided_by == BY_USER or self.confirmed
 
     @property
     def applied(self) -> bool:
@@ -173,9 +192,11 @@ class Step:
 
     @property
     def status(self) -> str:
-        """What became of it: ``APPLIED``, ``LEFT``, ``PENDING``, ``NOT_APPLIED`` or
-        ``UNCHECKED``. Leaving a finding as it is because nobody decided (``PENDING``) is
+        """What became of it: ``APPLIED``, ``LEFT``, ``PENDING``, ``NOT_APPLIED``, ``OFF``
+        or ``UNCHECKED``. Leaving a finding as it is because nobody decided (``PENDING``) is
         not the same as deciding so (``LEFT``)."""
+        if self.off:
+            return OFF
         if self.finding.unchecked:
             return UNCHECKED
         if self.applied:
@@ -236,10 +257,14 @@ def resolve(
     ``stats`` are those of the state the finding was detected on; ``totals`` the size of the
     dataset as loaded.
     """
+    column = stats.get(finding.column) if finding.column else None
+    return _decide(finding, ruleset.decide(finding, column, totals), decisions)
+
+
+def _decide(finding: Finding, rule: Rule | None, decisions: Mapping[str, str]) -> Decision:
+    """Who decides ``finding`` and what, when ``rule`` is the one that matches it, if any."""
     chosen = decisions.get(finding.key)
     by_user = chosen is not None and chosen in finding.actions
-    column = stats.get(finding.column) if finding.column else None
-    rule = ruleset.decide(finding, column, totals)
     if by_user and (rule is None or rule.action != chosen):
         return Decision(chosen, BY_USER)
     if rule is not None:
@@ -333,7 +358,8 @@ class Cleaner:
 
         Args:
             ruleset: Rules and limits; the standard ruleset by default.
-            domain: Domain rules of this dataset, checked in the "domain" stage.
+            domain: Domain rules of this dataset, checked in the "domain" stage. Those in
+                ``ruleset.checks_off`` are checked but never applied.
             decisions: The user's decisions: finding key -> action id (``SKIP`` included).
             today: Dates after it are in the future. Today by default.
         """
@@ -473,8 +499,8 @@ class Cleaner:
         steps: list[Step],
         tally: _Tally,
     ) -> tuple[Step, ops.Op | None]:
-        """Decide ``finding``, apply its operation unless a limit blocks it, and return its
-        step and the operation applied (None when nothing was)."""
+        """Decide ``finding``, apply its operation unless a limit blocks it or its column rule
+        is turned off, and return its step and the operation applied (None when nothing was)."""
 
         def decide(
             found: Finding, stats: Mapping[str, ColumnStats], at: int
@@ -489,24 +515,28 @@ class Cleaner:
         original = finding
         finding, decision, op = decide(original, measured, len(chain.ops))
         after = _influences(original, _outcome(finding, decision, op), steps, outcome)
-        by, rule, why, chosen = decision.by, decision.rule, decision.why, decision.action
-        if op is None:
-            # SKIP, or a choice with nothing to apply.
-            return Step(stage, finding, SKIP, by, rule, why, chain.key, after, chosen=chosen), None
+        step = Step(
+            stage, finding, SKIP, decision.by, decision.rule, decision.why, chain.key, after,
+            chosen=decision.action, confirmed=decision.confirmed,
+            off=stage == _RULES_STAGE and finding.subject in ruleset.checks_off,
+            if_on=_if_on(chain, original, measured, ruleset, decisions, totals),
+        )  # fmt: skip
+        if op is None or step.off:
+            # SKIP, a choice with nothing to apply, or a column rule turned off.
+            return step, None
         rows_cost, cells_cost = _cost(finding, op)
         over = _over_limit(
             ruleset.limits, totals.rows, totals.cells,
             tally.dropped + rows_cost, tally.changed + cells_cost,
         )  # fmt: skip
-        if over and decision.confirmed:
+        if over and step.confirmed:
             # The limit would block the rule: it is applied because the user chose it.
-            by, rule, why = BY_USER, "", ""
-        elif over and by != BY_USER:
-            step = Step(stage, finding, SKIP, BY_LIMIT, rule, over, chain.key, after, chosen=chosen)
-            return step, None
+            step = replace(step, decided_by=BY_USER, rule="", why="", confirmed=False)
+        elif over and step.decided_by != BY_USER:
+            return replace(step, decided_by=BY_LIMIT, why=over), None
         tally.dropped, tally.changed = tally.dropped + rows_cost, tally.changed + cells_cost
         chain.add(op)
-        return Step(stage, finding, chosen, by, rule, why, chain.key, after, op, chosen), op
+        return replace(step, action=step.chosen, key=chain.key, op=op), op
 
     def _detect(
         self, chain: _Chain, detector: Detector, ctx: Context
@@ -579,6 +609,27 @@ def _narrow(
         why = f"No value is {decision.only.op} {shown(decision.only.value)}."
         return finding, replace(decision, why=why), None
     return replace(finding, affected=narrowed), decision, op
+
+
+def _if_on(
+    chain: _Chain,
+    finding: Finding,
+    stats: Mapping[str, ColumnStats],
+    ruleset: Ruleset,
+    decisions: Mapping[str, str],
+    totals: Totals,
+) -> tuple[tuple[str, Finding], ...]:
+    """``Step.if_on`` of ``finding`` on the current state. A rule the user's choice would win
+    over is left out, as it is for a rule in use. Limits are not looked at."""
+    column = stats.get(finding.column) if finding.column else None
+    found = []
+    for rule in ruleset.if_on(finding, column, totals):
+        touched, decision, _ = _narrow(
+            chain, finding, _decide(finding, rule, decisions), len(chain.ops)
+        )
+        if decision.by == BY_RULE:
+            found.append((rule.text, touched))
+    return tuple(found)
 
 
 def _outcome(finding: Finding, decision: Decision, op: ops.Op | None) -> Outcome:
@@ -707,6 +758,13 @@ def steps_by_rule(
         if number is not None and step.decided_by in (BY_RULE, BY_LIMIT):
             decided[number].append(step)
     return tuple((rule, tuple(found)) for rule, found in zip(ruleset.rules, decided, strict=True))
+
+
+def found_if_on(rule: Rule, steps: tuple[Step, ...]) -> tuple[Finding, ...]:
+    """The findings ``rule``, turned off, would decide if turned on (``Step.if_on``), in
+    order, each with what the rule would touch. They are those of this run: once on, what the
+    rule applies may change the ones after it."""
+    return tuple(found for step in steps for text, found in step.if_on if text == rule.text)
 
 
 def steps_by_check(

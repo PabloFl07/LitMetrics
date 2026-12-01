@@ -7,7 +7,10 @@ the ones in use), and when the dataset changed it loads the ruleset's column rul
 
 ``draw`` is the ruleset part of the side panel: a header with an "Edited" badge, the selector
 with a menu (Load, Save as, Download), and the general rules in use, one card each, with the
-button that edits them.
+button that edits them. The dot of a card (``rule_card``, also used by ``column_rules``) is green
+while its rule is active, yellow when it is but matches nothing, and gray when it is turned off
+in Steps; a rule turned off is still part of the ruleset, so it is saved and downloaded with the
+others.
 Saving writes ``CleanConfig.rulesets_dir/<name>.json`` (``ruleset.save_ruleset``) with the
 general rules and the column rules in use (only those this dataset checks), as the user picks.
 """
@@ -21,6 +24,7 @@ import streamlit as st
 
 from litmetrics.config import CleanConfig
 from litmetrics.core.clean import domain, phrasing
+from litmetrics.core.clean.engine import Step, steps_by_rule
 from litmetrics.core.clean.ruleset import (
     STANDARD,
     Ruleset,
@@ -113,11 +117,14 @@ def prepare(
 def _take(
     ruleset: Ruleset, chosen: str, dataset_id: str, rules_df: Callable[[Ruleset], pd.DataFrame]
 ) -> None:
-    """Make ``ruleset`` the one being edited. Its column rules replace those in use, keeping
-    only those the dataset can check; a ruleset without any keeps those in use."""
+    """Make ``ruleset`` the one being edited, with all its rules on. Its column rules
+    replace those in use, keeping only those the dataset can check; a ruleset without any
+    keeps those in use."""
+    state.clear_clean_rules_off()  # before rules_df: rules turned off change what it gives
     state.set_clean_draft(ruleset, chosen)
     if ruleset.column_rules or state.clean_domain_for() != dataset_id:
         kept, left_out = domain.applicable(ruleset.column_rules, rules_df(ruleset))
+        state.clear_clean_checks_off()
         state.set_clean_domain(kept)
         state.set_clean_domain_for(dataset_id, left_out)
 
@@ -125,9 +132,12 @@ def _take(
 # Side panel
 
 
-def draw(draft: Ruleset, error: str | None, dataset_df: pd.DataFrame) -> None:
+def draw(
+    draft: Ruleset, error: str | None, dataset_df: pd.DataFrame, steps: tuple[Step, ...]
+) -> None:
     """Header, selector with its menu, and the general rules of ``draft`` with their Edit
-    button. ``dataset_df`` is the dataset as the column rules see it: which of them it can check."""
+    button. ``dataset_df`` is the dataset as the column rules see it: which of them it can
+    check. ``steps`` are those of the run: which rules matched something."""
     for level, message in state.pop_clean_messages():
         _SHOW[level](text.md(message))
     labels = _options()
@@ -150,7 +160,7 @@ def draw(draft: Ruleset, error: str | None, dataset_df: pd.DataFrame) -> None:
         _save_dialog(draft)
     if error:
         st.error(f"This ruleset cannot be used:\n\n```\n{error}\n```", icon=":material/error:")
-    _rules(draft)
+    _rules(draft, steps)
 
 
 def _menu(draft: Ruleset) -> bool:
@@ -183,7 +193,7 @@ def _edited(draft: Ruleset, chosen: str, dataset_df: pd.DataFrame) -> bool:
     return state.get_clean_domain() != expected
 
 
-def _rules(draft: Ruleset) -> None:
+def _rules(draft: Ruleset, steps: tuple[Step, ...]) -> None:
     """The general rules in use, one card each in the order they are tried, under a header
     with their count and the button that edits them."""
     with st.container(horizontal=True, horizontal_alignment="distribute",
@@ -196,10 +206,30 @@ def _rules(draft: Ruleset) -> None:
             rules_editor.editor(draft)
     if not draft.rules:
         empty_state("clean_rules_empty", "None yet: every finding takes its default.")
-    for i, rule in enumerate(draft.rules):
+    off = state.get_clean_rules_off()
+    for i, (rule, decided) in enumerate(steps_by_rule(draft, steps)):
         # The sentence, with the rule as written in the editor in its tooltip.
-        with st.container(border=True, key=f"clean_general_rule_{i}"):
-            st.markdown(sentence_md(phrasing.rule_sentence(rule)), help=text.code(rule.text))
+        rule_card(
+            "general", i, phrasing.rule_sentence(rule), on=rule.text not in off,
+            matched=bool(decided), help=text.code(rule.text),
+        )  # fmt: skip
+
+
+def rule_card(
+    kind: str,
+    i: int,
+    sentence: phrasing.Sentence,
+    *,
+    on: bool,
+    matched: bool,
+    help: str | None = None,
+) -> None:
+    """Rule ``i`` of ``kind`` ("general" or "column") as a card: its sentence, with ``help`` as
+    its tooltip. The stylesheet draws a dot at its right edge from its key: gray when the rule
+    is turned off, else green, or yellow when it matches nothing."""
+    mark = "off_" if not on else "" if matched else "idle_"
+    with st.container(border=True, key=f"clean_{kind}_rule_{mark}{i}"):
+        st.markdown(sentence_md(sentence), help=help)
 
 
 def empty_state(key: str, message: str) -> None:
@@ -277,12 +307,16 @@ def _save_dialog(draft: Ruleset) -> None:
     default = _NEW_NAME if draft.name == STANDARD else draft.name
     name = st.text_input("Name", value=default, key=_SAVE_NAME)
     st.text_input("Description", value=draft.description, key=_SAVE_DESCRIPTION)
-    st.checkbox(f"General rules ({len(draft.rules)})", value=True, key=_SAVE_GENERAL)
+    st.checkbox(
+        f"General rules ({len(draft.rules)})", value=True, key=_SAVE_GENERAL,
+        help="Also those turned off in Steps: loaded again, they are on.",
+    )  # fmt: skip
     st.checkbox(
         f"Column rules of this dataset ({len(state.get_clean_domain())})",
         value=True,
         key=_SAVE_COLUMNS,
-        help="Only those this dataset checks: rules of the ruleset left out are not saved.",
+        help="Only those this dataset checks: rules of the ruleset left out are not saved. "
+        "Also those turned off in Steps: loaded again, they are on.",
     )
     try:
         path = ruleset_path(_folder(), name)

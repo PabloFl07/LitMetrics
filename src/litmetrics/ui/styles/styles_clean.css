@@ -82,7 +82,36 @@
  * muted, its verb and values (bold in the Markdown) in the text color. */
 [class*="st-key-clean_general_rule_"],
 [class*="st-key-clean_column_rule_"] {
-  padding: 8px 12px;
+  position: relative;
+  /* Room on the right for the dot. */
+  padding: 8px 32px 8px 12px;
+}
+
+/* Whether the rule is active: a dot at the right edge of its card, green, yellow when the
+ * rule matches nothing, or gray when it is turned off (its key says so). The text after "/" is read by screen readers. */
+[class*="st-key-clean_general_rule_"]::after,
+[class*="st-key-clean_column_rule_"]::after {
+  content: "" / "Active";
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  background: var(--lm-success);
+}
+
+[class*="st-key-clean_general_rule_idle_"]::after,
+[class*="st-key-clean_column_rule_idle_"]::after {
+  content: "" / "Active, no match";
+  background: var(--lm-warning);
+}
+
+[class*="st-key-clean_general_rule_off_"]::after,
+[class*="st-key-clean_column_rule_off_"]::after {
+  content: "" / "Turned off";
+  background: var(--lm-border-strong);
 }
 
 [class*="st-key-clean_general_rule_"] [data-testid="stMarkdownContainer"] p,

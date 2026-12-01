@@ -279,6 +279,11 @@ class Ruleset:
 
     The engine reads ``rules`` and ``limits``; ``column_rules`` are checked on a dataset only
     after ``domain.applicable`` keeps those it can use.
+
+    ``rules_off`` and ``checks_off`` are the general and the column rules turned off, by their
+    text (``Rule.text``, ``Check.text``): rules written the same go together, otherwise the
+    next one would do just what the one turned off did. They say how a run uses the ruleset
+    and are not part of its file.
     """
 
     name: str
@@ -286,12 +291,36 @@ class Ruleset:
     limits: Limits = field(default_factory=Limits)
     description: str = ""
     column_rules: tuple[Check, ...] = ()
+    rules_off: frozenset[str] = frozenset()
+    checks_off: frozenset[str] = frozenset()
 
     def decide(
         self, finding: Finding, stats: ColumnStats | None, totals: Totals = NO_TOTALS
     ) -> Rule | None:
-        """The first rule that decides ``finding``, or None when none matches."""
-        return next((r for r in self.rules if r.matches(finding, stats, totals)), None)
+        """The first rule that decides ``finding``, or None when none matches. Rules turned
+        off decide nothing."""
+        return next(
+            (
+                r
+                for r in self.rules
+                if r.text not in self.rules_off and r.matches(finding, stats, totals)
+            ),
+            None,
+        )
+
+    def if_on(
+        self, finding: Finding, stats: ColumnStats | None, totals: Totals = NO_TOTALS
+    ) -> tuple[Rule, ...]:
+        """The rules turned off that would decide ``finding``, each if only it were turned
+        on: those that match before the first rule in use that does."""
+        found: dict[str, Rule] = {}
+        for rule in self.rules:
+            if not rule.matches(finding, stats, totals):
+                continue
+            if rule.text not in self.rules_off:
+                break
+            found.setdefault(rule.text, rule)
+        return tuple(found.values())
 
 
 # Reading
