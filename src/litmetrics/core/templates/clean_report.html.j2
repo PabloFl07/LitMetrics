@@ -30,11 +30,12 @@
 </table>
 <h2>Steps</h2>
 <table>
-<tr><th>Stage</th><th>Finding</th><th>Affected</th><th>Done</th><th>Decided by</th><th>Why</th></tr>
+<tr><th>#</th><th>Stage</th><th>Finding</th><th>Affected</th><th>Done</th><th>Decided by</th><th>Why</th></tr>
 {% for step in report.steps %}
 <tr{% if step.action == "skip" %} class="skip"{% endif %}>
+  <td class="n">{{ loop.index }}</td>
   <td>{{ step.stage }}</td>
-  <td><strong>{{ step.title }}</strong><br>{{ step.reason }}</td>
+  <td><strong>{{ step.title }}</strong><br>{{ step.reason }}{% if step.after is defined and step.after %}<br><em>Affected by {{ "step" if step.after | length == 1 else "steps" }} {{ step.after | join(", ") }}.</em>{% endif %}</td>
   <td class="n">{{ "{:,}".format(step.affected) }} {{ step.unit }}</td>
   <td>{{ step.action_label }}</td>
   <td>{{ step.decided_by }}{% if step.rule %} (<code>{{ step.rule }}</code>){% endif %}</td>

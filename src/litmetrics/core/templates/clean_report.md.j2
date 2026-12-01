@@ -29,6 +29,10 @@ change up to {{ (report.limits.max_cells_changed * 100) | pct }} % of the cells.
 ### {{ loop.index }}. {{ step.title | text }}
 
 {{ step.reason | text }}
+{% if step.after is defined and step.after %}
+
+Affected by {{ "step" if step.after | length == 1 else "steps" }} {{ step.after | join(", ") }}.
+{% endif %}
 
 {% endfor %}
 ## Columns

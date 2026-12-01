@@ -3,7 +3,9 @@
 A column rule is an ``ops.Check`` on one column or between two (``fecha_baja >= fecha_alta``).
 Unlike general rules they name columns: they are saved in the ``column_rules`` of a ruleset
 (``ruleset.py``), and a ruleset used on another dataset keeps only those that dataset can check
-(``applicable``). The engine checks them in their own stage, just before outliers; values that
+(``applicable``). The engine checks them in their own stage, just before outliers, on the data
+as the stages before left it: a rule is written for the columns as Types leaves them
+(``Cleaner.rules_frame``), true/false or numbers where the file had text. Values that
 break one are made missing unless the user picks another action for that rule (drop the rows,
 move the value to the limit, or only report).
 """
@@ -12,9 +14,14 @@ from collections.abc import Iterable
 from typing import Any
 
 import pandas as pd
+from pandas.api import types as ptypes
 
 from litmetrics.core.clean import values as vals
 from litmetrics.core.clean.ops import CHECK_OPS, COMPARISONS, Check
+
+# How true and false may be typed for a true/false column.
+_TRUE = ("true", "yes", "si", "sí", "1")
+_FALSE = ("false", "no", "0")
 
 
 class DomainError(ValueError):
@@ -72,16 +79,25 @@ def problems(check: Check, df: pd.DataFrame) -> list[str]:
         vals.is_number(column) or vals.is_date(column)
     ):
         found.append(f"'{check.column}' is not a number or a date: '{check.op}' needs one.")
+    elif check.op == "pattern" and not (vals.is_text(column) or ptypes.is_integer_dtype(column)):
+        # Whole numbers are written as read (a postcode); 5.0 is not the "5" of the file.
+        found.append(f"'{check.column}' is not text or whole numbers: 'pattern' needs them.")
     elif check.op != "pattern" and (wrong := _value_problem(check, column)):
         found.append(wrong)
     return found
 
 
 def _value_problem(check: Check, column: pd.Series) -> str | None:
-    """Why the values of ``check`` do not fit ``column`` (a number for a number column, an ISO
-    date for a date column), or None. A rule written for another dataset may not fit."""
+    """Why the values of ``check`` do not fit ``column`` (true or false for a true/false
+    column, a number for a number column, an ISO date for a date column, text for a text
+    column), or None. A rule written for another dataset may not fit, nor one written for
+    what Types made of the column once the user leaves the column as it is: no text equals
+    ``True`` or 5, so every value would break it."""
     values = check.value if isinstance(check.value, tuple) else (check.value,)
-    if vals.is_number(column):
+    if ptypes.is_bool_dtype(column):
+        if not all(isinstance(v, bool) for v in values):
+            return f"'{check.column}' holds true/false: '{check.op}' needs true or false."
+    elif vals.is_number(column):
         if not all(isinstance(v, int | float) and not isinstance(v, bool) for v in values):
             return f"'{check.column}' holds numbers: '{check.op}' needs numbers."
     elif vals.is_date(column):
@@ -90,6 +106,8 @@ def _value_problem(check: Check, column: pd.Series) -> str | None:
                 pd.Timestamp(str(value))
             except ValueError:
                 return f"'{check.column}' holds dates: '{value}' is not one (use 2024-12-31)."
+    elif vals.is_text(column) and not all(isinstance(v, str) for v in values):
+        return f"'{check.column}' holds text: '{check.op}' needs text."
     return None
 
 
@@ -162,6 +180,11 @@ def _reader(column: pd.Series, op: str) -> Any:
         return str
 
     def read(text: str) -> Any:
+        if ptypes.is_bool_dtype(column):
+            folded = text.strip().casefold()
+            if folded not in _TRUE + _FALSE:
+                raise DomainError(f"'{text}' is not true or false.") from None
+            return folded in _TRUE
         if vals.is_number(column):
             try:
                 return float(text)
@@ -188,6 +211,8 @@ def check_fields(check: Check) -> dict[str, Any]:
 
 
 def _shown(value: object) -> str:
+    if isinstance(value, bool):
+        return str(value).lower()
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
     return str(value)

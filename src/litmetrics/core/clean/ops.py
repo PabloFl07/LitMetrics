@@ -60,10 +60,48 @@ def _keep_rows(df: pd.DataFrame, keep: pd.Series | np.ndarray) -> pd.DataFrame:
 
 
 def _blank(column: pd.Series, bad: pd.Series) -> pd.Series:
-    """``column`` missing where ``bad``; integers become floats to hold the missing values."""
-    if ptypes.is_integer_dtype(column) and not isinstance(column.dtype, pd.ArrowDtype):
-        column = column.astype("float64")
+    """``column`` missing where ``bad``.
+
+    Integers stay integers: numpy ones become nullable (``Int64``, ``UInt8``...), which hold
+    missing values, instead of floats. A postcode stays 15001, not 15001.0, so a column rule
+    with a pattern still reads it as written, and ids above 2**53 keep every digit.
+    """
+    if isinstance(column.dtype, np.dtype) and ptypes.is_integer_dtype(column):
+        column = column.astype(column.dtype.name.capitalize().replace("Ui", "UI"))
     return column.mask(bad)
+
+
+def _holding(column: pd.Series, *values: Any) -> pd.Series:
+    """``column`` in a type that can hold ``values``, as numpy integers would on their own.
+
+    An integer column becomes a float one (nullable stays nullable) when one of them is not a
+    whole number. A nullable one becomes ``Int64`` when one is out of its range (300 in
+    ``UInt8``), or ``Float64`` when that cannot hold them all either. Values may be None
+    (ignored), numbers or a Series (a column rule's bound).
+    """
+    if not ptypes.is_integer_dtype(column):
+        return column
+    nullable = not isinstance(column.dtype, np.dtype)
+    limits: list[Any] = []
+    for value in values:
+        if isinstance(value, pd.Series):
+            whole = ptypes.is_integer_dtype(value) or ptypes.is_bool_dtype(value)
+            limits += [value.min(), value.max()] if whole and value.notna().any() else []
+        else:
+            whole = value is None or float(value).is_integer()
+            limits += [value] if whole and value is not None else []
+        if not whole:
+            return column.astype("Float64" if nullable else "float64")
+    if not nullable or _fits(column.dtype.numpy_dtype, limits):
+        return column
+    present = [column.min(), column.max()] if column.notna().any() else []
+    return column.astype("Int64" if _fits(np.dtype("int64"), limits + present) else "Float64")
+
+
+def _fits(dtype: np.dtype, values: list[Any]) -> bool:
+    """Whether an integer ``dtype`` can hold all of these whole numbers."""
+    info = np.iinfo(dtype)
+    return all(info.min <= int(value) <= info.max for value in values)
 
 
 @dataclass(frozen=True)
@@ -175,6 +213,8 @@ class Op:
     registry: ClassVar[dict[str, type[Op]]] = {}
     # True when the operation removes rows: every column's statistics change.
     drops_rows: ClassVar[bool] = False
+    # True when the operation may make values missing (how the page says what it did).
+    makes_missing: ClassVar[bool] = False
 
     def __init_subclass__(cls) -> None:
         Op.registry[cls.__name__] = cls
@@ -275,6 +315,10 @@ class MapValues(Op):
     column: str
     pairs: tuple[tuple[str, str | None], ...]
 
+    @property
+    def makes_missing(self) -> bool:  # type: ignore[override]
+        return any(new is None for _, new in self.pairs)
+
     def apply(self, df: pd.DataFrame) -> pd.DataFrame:
         mapping = dict(self.pairs)
         mapped = vals.map_text(
@@ -314,6 +358,7 @@ class ToNumber(Op):
 
     column: str
     remove: str = ""
+    makes_missing: ClassVar[bool] = True
 
     def apply(self, df: pd.DataFrame) -> pd.DataFrame:
         remove = self.remove
@@ -338,6 +383,7 @@ class SetMissing(Op):
 
     column: str
     values: tuple[Scalar, ...]
+    makes_missing: ClassVar[bool] = True
 
     def apply(self, df: pd.DataFrame) -> pd.DataFrame:
         bad = self.rows(df)
@@ -357,6 +403,7 @@ class SetMissingOutside(Op):
     column: str
     low: Scalar = None
     high: Scalar = None
+    makes_missing: ClassVar[bool] = True
 
     def apply(self, df: pd.DataFrame) -> pd.DataFrame:
         column = df[self.column]
@@ -387,7 +434,8 @@ class Clip(Op):
     high: float | None = None
 
     def apply(self, df: pd.DataFrame) -> pd.DataFrame:
-        return _replace(df, self.column, df[self.column].clip(self.low, self.high))
+        column = _holding(df[self.column], self.low, self.high)
+        return _replace(df, self.column, column.clip(self.low, self.high))
 
     def rows(self, df: pd.DataFrame) -> pd.Series:
         return _outside(df[self.column], self.low, self.high)
@@ -437,6 +485,8 @@ class FillValue(Op):
         value = _as_column_type(column, self.value)
         if vals.is_category(column) and value not in column.cat.categories:
             column = column.cat.add_categories([value])
+        elif vals.is_number(column) and column.hasnans:
+            column = _holding(column, value)
         return _replace(df, self.column, column.fillna(value))
 
 
@@ -501,6 +551,7 @@ class SetMissingWhere(Op):
     """Make ``check.column`` missing on the rows that break ``check``."""
 
     check: Check
+    makes_missing: ClassVar[bool] = True
 
     def apply(self, df: pd.DataFrame) -> pd.DataFrame:
         bad = self.check.broken(df)
@@ -533,8 +584,10 @@ class ClipWhere(Op):
         bad = self.check.broken(df)
         if not bad.any():
             return df
-        column = df[self.check.column]
         low, high = self.check.bounds(df)
+        column = df[self.check.column]
+        if vals.is_number(column):
+            column = _holding(column, low, high)
         clipped = column
         if low is not None:
             clipped = clipped.mask(bad & (column < low).fillna(False), low)
@@ -566,6 +619,10 @@ class Where(Op):
     def drops_rows(self) -> bool:  # type: ignore[override]
         return self.inner.drops_rows
 
+    @property
+    def makes_missing(self) -> bool:  # type: ignore[override]
+        return self.inner.makes_missing
+
     def rows(self, df: pd.DataFrame) -> pd.Series:
         return self.inner.rows(df) & self.check.holds(df)
 
@@ -584,7 +641,7 @@ class Where(Op):
             union = old.cat.categories.union(new.cat.categories)
             old, new = old.cat.set_categories(union), new.cat.set_categories(union)
         elif old.dtype != new.dtype:
-            old = old.astype(new.dtype)  # integers made floats to hold missing values
+            old = old.astype(new.dtype)  # Int64 to hold missing values, or floats for a bound
         return _replace(df, name, new.where(chosen, old))
 
     def columns(self) -> tuple[str, ...]:

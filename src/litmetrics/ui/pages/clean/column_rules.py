@@ -20,7 +20,6 @@ import streamlit as st
 
 from litmetrics.core.clean import domain, phrasing
 from litmetrics.core.clean.ops import CHECK_OPS, COMPARISONS, Check
-from litmetrics.core.io.base import LoadedDataset
 from litmetrics.ui import state, text
 from litmetrics.ui.pages.clean import ruleset_panel
 
@@ -41,9 +40,12 @@ def _key(rid: int, field: str) -> str:
     return state.widget_key(f"clean_check_{rid}_{field}")
 
 
-def draw(dataset: LoadedDataset) -> None:
+def draw(rules_df: pd.DataFrame) -> None:
     """The column rules in use, one card each like the general rules, under a header with
-    their count and the button that edits them, then the rules left out."""
+    their count and the button that edits them, then the rules left out.
+
+    ``rules_df`` is the dataset as the rules see it (``Cleaner.rules_frame``): after the
+    Types stage, so a yes/no column is true/false and numbers written as text are numbers."""
     checks = state.get_clean_domain()
     with st.container(horizontal=True, horizontal_alignment="distribute",
                       vertical_alignment="center"):  # fmt: skip
@@ -52,7 +54,7 @@ def draw(dataset: LoadedDataset) -> None:
             "Edit", icon=":material/edit:", type="tertiary", key="clean_column_rules_edit",
             on_click=open_editor,
         ):  # fmt: skip
-            _editor(dataset)
+            _editor(rules_df)
     if not checks:
         ruleset_panel.empty_state(
             "clean_column_rules_empty",
@@ -151,7 +153,7 @@ def _validate(df: pd.DataFrame) -> tuple[list[Check], list[str]]:
 
 
 @st.dialog("Column rules", width="large", icon=":material/gavel:")
-def _editor(dataset: LoadedDataset) -> None:
+def _editor(rules_df: pd.DataFrame) -> None:
     """One row per rule, an Add button and the Apply button."""
     if state.get_widget(_APPLY):
         # Applied by the button's callback: rerun the whole page, which closes the dialog.
@@ -160,21 +162,23 @@ def _editor(dataset: LoadedDataset) -> None:
         "Values that break a rule are made missing; in Steps you can drop their rows, move "
         "them to the limit or only report them instead. Values: `0, 120` for between, "
         "`a, b, c` for in, dates as `2024-12-31`. Pick *column* to compare with another "
-        "column (>=, <...) instead of a value."
+        "column (>=, <...) instead of a value. Rules are checked after the Text and Types "
+        "steps: a yes/no column takes `true` or `false`, and numbers written as text are "
+        "numbers."
     )
-    names = [str(n) for n in dataset.df.columns]
+    names = [str(n) for n in rules_df.columns]
     for rid in state.get_domain_editor():
         _row(rid, names)
     st.button(
         "Add rule", icon=":material/add:", key="clean_check_add", on_click=_add,
         args=(names[0],), disabled=not names,
     )  # fmt: skip
-    _, errors = _validate(dataset.df)
+    _, errors = _validate(rules_df)
     if errors:
         st.error("\n".join(f"- {text.md(e)}" for e in errors), icon=":material/error:")
     st.button(
         "Apply rules", icon=":material/check:", type="primary", disabled=bool(errors),
-        key=_APPLY, on_click=_apply, args=(dataset.df,),
+        key=_APPLY, on_click=_apply, args=(rules_df,),
     )  # fmt: skip
 
 

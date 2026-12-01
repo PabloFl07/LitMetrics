@@ -24,17 +24,24 @@ from litmetrics.config import CleanConfig
 from litmetrics.core.clean import phrasing, report
 from litmetrics.core.clean.detectors import SKIP, STAGE_TITLES, STAGES, Finding
 from litmetrics.core.clean.engine import (
+    APPLIED,
     BY_DEFAULT,
     BY_LIMIT,
     BY_RULE,
     BY_USER,
+    LEFT,
+    NOT_APPLIED,
+    PENDING,
+    UNCHECKED,
+    Cleaner,
     CleanRun,
+    Outcome,
     Step,
     steps_by_check,
     steps_by_rule,
 )
 from litmetrics.core.clean.history import EXPORTED, USED, SavedReport
-from litmetrics.core.clean.ops import Check
+from litmetrics.core.clean.ops import Check, DropColumns
 from litmetrics.core.clean.ruleset import Rule, Ruleset
 from litmetrics.core.io.base import LoadedDataset
 from litmetrics.core.schema import prepare_dataset
@@ -55,6 +62,19 @@ _DECIDED_BY = {
     BY_DEFAULT: ("Default", "gray"),
     BY_LIMIT: ("Ruleset limit", "orange"),
 }
+# Tag of what became of a step (``Step.status``): always the last one of its header.
+_STATUS = {
+    APPLIED: ":green-badge[Applied]",
+    LEFT: ":gray-badge[Left as is]",
+    PENDING: ":gray-badge[Not applied]",
+    NOT_APPLIED: ":gray-badge[Not applied]",
+    UNCHECKED: ":orange-badge[Not checked]",
+}
+# What the action selector says while it has nothing chosen (``_action``).
+_UNDECIDED = "Choose an action"
+# Badge of a finding whose result earlier applied steps changed (``Step.after``). Not
+# "primary": too dark to read on a dark background.
+_AFFECTED_COLOR = "blue"
 # Width (px) of the action selector of a step, compact (styles: ``clean_action_``): fits
 # "Fill with the median (12,345.5)", and leaves room at its right for Reset.
 _ACTION_WIDTH = 200
@@ -77,15 +97,19 @@ def clean_page() -> None:
         st.info("The dataset has no columns to clean.")
         return
 
-    ruleset, error = ruleset_panel.prepare(dataset_id, dataset.df)
-    run = _run(dataset_id, dataset, ruleset)
+    cleaner = cache.cleaner(dataset_id, dataset.df)
+    with st.spinner("Cleaning…", show_time=True):
+        # Column rules are validated on the dataset as they will see it: after Types.
+        ruleset, error = ruleset_panel.prepare(dataset_id, partial(_rules_frame, cleaner))
+        rules_df = _rules_frame(cleaner, ruleset)
+        run = cleaner.run(ruleset, state.get_clean_domain(), state.get_clean_decisions())
     main, side = st.columns(_LAYOUT, gap="medium")
     with side, st.container(key="clean_side"):
         _summary(run, dataset)
         _actions(run, dataset)
         st.divider()
-        ruleset_panel.draw(ruleset, error, dataset.df)
-        column_rules.draw(dataset)
+        ruleset_panel.draw(ruleset, error, rules_df)
+        column_rules.draw(rules_df)
     with main:
         # on_change="rerun": only the open tab runs (R-E1).
         steps, downloads = st.tabs(
@@ -104,10 +128,9 @@ def clean_page() -> None:
 # Run and side panel
 
 
-def _run(dataset_id: str, dataset: LoadedDataset, ruleset: Ruleset) -> CleanRun:
-    cleaner = cache.cleaner(dataset_id, dataset.df)
-    with st.spinner("Cleaning…", show_time=True):
-        return cleaner.run(ruleset, state.get_clean_domain(), state.get_clean_decisions())
+def _rules_frame(cleaner: Cleaner, ruleset: Ruleset) -> pd.DataFrame:
+    """The dataset as the column rules see it with ``ruleset`` and the user's decisions."""
+    return cleaner.rules_frame(ruleset, state.get_clean_decisions())
 
 
 def _summary(run: CleanRun, dataset: LoadedDataset) -> None:
@@ -243,7 +266,7 @@ def _steps(run: CleanRun, ruleset: Ruleset) -> None:
         st.subheader(STAGE_TITLES[_COLUMN_RULES_STAGE], anchor=False)
         for check, step in checked:
             if step is not None:
-                _step(step, numbers, check)
+                _step(step, run, numbers, check)
             else:
                 _check_without_step(check)
     if by_stage:
@@ -251,7 +274,7 @@ def _steps(run: CleanRun, ruleset: Ruleset) -> None:
     for stage, steps in by_stage.items():
         st.subheader(STAGE_TITLES[stage], anchor=False)
         for step in steps:
-            _step(step, numbers)
+            _step(step, run, numbers)
 
 
 def _rule(number: int, rule: Rule, decided: tuple[Step, ...]) -> None:
@@ -263,6 +286,8 @@ def _rule(number: int, rule: Rule, decided: tuple[Step, ...]) -> None:
         tag = ":gray-badge[No match]"
     elif applied:
         tag = f":green-badge[Applied to {applied}]"
+    elif all(s.status == LEFT for s in decided):
+        tag = ":gray-badge[Left as is]"
     else:
         tag = ":gray-badge[Not applied]"
     label = f"{_sentence(phrasing.rule_sentence(rule))} :blue-badge[Rule {number}] {tag}"
@@ -276,15 +301,10 @@ def _rule(number: int, rule: Rule, decided: tuple[Step, ...]) -> None:
         lines = []
         for step in decided:
             finding = step.finding
-            done = (
-                "applied"
-                if step.applied
-                else (
-                    "blocked by the ruleset's limits"
-                    if step.decided_by == BY_LIMIT
-                    else "not applied"
-                )
-            )
+            if step.decided_by == BY_LIMIT:
+                done = "blocked by the ruleset's limits"
+            else:
+                done = {APPLIED: "applied", LEFT: "left as it is"}.get(step.status, "not applied")
             lines.append(f"- {_title(finding)}: {_amount(finding.affected, finding.unit)}, {done}")
         st.markdown("\n".join(lines))
 
@@ -317,29 +337,39 @@ def _title(finding: Finding) -> str:
     return f"{text.md(before)}:gray-badge[{text.md(finding.column)}]{text.md(after)}"
 
 
-def _step(step: Step, numbers: dict[str, int], check: Check | None = None) -> None:
+def _step(step: Step, run: CleanRun, numbers: dict[str, int], check: Check | None = None) -> None:
     """One finding as an expander: title and tags in the header; inside, the short reason,
-    who decided and why, and the selector of the action. With ``check``, the column rule the
-    finding breaks, the title is the sentence of the rule.
+    who decided and why, a button to see the steps that affected it and the selector of the
+    action. With ``check``, the column rule the finding breaks, the title is the sentence of
+    the rule.
 
     Its content is always drawn, not only while open (``on_change="rerun"``): a lazy expander
     reruns the page on every click and its content arrives in jumps. The content is light, and
     the ``key`` keeps the expander open when a decision changes the tags in its header.
     """
     finding = step.finding
-    who, color = _DECIDED_BY[step.decided_by]
-    if step.decided_by == BY_RULE and step.rule in numbers:
-        who = f"Rule {numbers[step.rule]}"
-    done = ":green-badge[Applied]" if step.applied else ":gray-badge[Not applied]"
+    done = _STATUS[step.status]
+    # Nobody decided a pending finding, nor one that could not be checked: no "who" tag.
+    who = ""
+    if step.status not in (PENDING, UNCHECKED):
+        color = _DECIDED_BY[step.decided_by][1]
+        who = f":{color}-badge[{text.md(_who(step, numbers))}] "
     # How much it touches, right after the title: inside the title's element (bold, or the
     # sentence), so it stays with it on the left (styles: not bold). Tags read from the right:
-    # whether it was applied (always last, so they line up from step to step), then who decided.
-    size = f" :gray[· {_amount(finding.affected, finding.unit)}]"
+    # what became of it (always last, so they line up from step to step), who decided, then
+    # whether earlier steps changed it.
+    # Before it, struck through, how much it touched before other steps changed it.
+    before = "" if step.affected_before is None else f"~~{step.affected_before:,}~~ "
+    size = f" :gray[· {before}{_amount(finding.affected, finding.unit)}]"
+    if finding.unchecked:
+        size = ""
     if check is not None:
         title = _sentence(phrasing.check_sentence(check), size)
     else:
         title = f"**{_title(finding)}{size}**"
-    label = f"{title} :{color}-badge[{text.md(who)}] {done}"
+    # "2!": how many earlier steps changed it. The button inside says what it means.
+    affected = f":{_AFFECTED_COLOR}-badge[{len(step.after)}!] " if step.after else ""
+    label = f"{title} {affected}{who}{done}"
     with st.expander(label, key=state.widget_key(f"clean_step_{finding.key}")):
         about, decide = st.columns([4, 3], vertical_alignment="center")
     # Body text, not captions: captions are small and grey, hard to read in a list of steps.
@@ -353,6 +383,14 @@ def _step(step: Step, numbers: dict[str, int], check: Check | None = None) -> No
                 icon=":material/list:", type="tertiary",
             ):  # fmt: skip
                 _changes_dialog(finding)
+        if step.after:
+            n = len(step.after)
+            if st.button(
+                "See the step that affects it" if n == 1 else f"See the {n} steps that affect it",
+                key=state.widget_key(f"clean_affected_{finding.key}"),
+                icon=":material/link:", type="tertiary",
+            ):  # fmt: skip
+                _influences_dialog(finding, _influences(step, run, numbers), _loaded(step, run))
         if step.rule:
             st.markdown(f":material/rule: {text.md(step.rule)}")
         if step.why:
@@ -365,6 +403,86 @@ def _step(step: Step, numbers: dict[str, int], check: Check | None = None) -> No
         ),
     ):
         _action(step)
+
+
+def _who(step: Step, numbers: dict[str, int]) -> str:
+    """Who decided ``step``: "You", "Default", or the number of the general rule."""
+    if step.decided_by == BY_RULE and step.rule in numbers:
+        return f"Rule {numbers[step.rule]}"
+    return _DECIDED_BY[step.decided_by][0]
+
+
+def _influences(step: Step, run: CleanRun, numbers: dict[str, int]) -> pd.DataFrame:
+    """The steps that changed the result of ``step``'s finding, one row each: what they did,
+    who decided them, and the result before and after."""
+    rules = {c.text: phrasing.plain(phrasing.check_sentence(c)) for c in state.get_clean_domain()}
+    rows = []
+    for influence in step.after:
+        earlier = run.steps[influence.step]
+        before, after = influence.before, influence.after
+        same = before is not None and after is not None and before.affected == after.affected
+        unit = step.finding.unit
+        rows.append((
+            rules.get(earlier.finding.subject, earlier.finding.title),
+            _effect(earlier).capitalize(),
+            _who(earlier, numbers),
+            _result(before, unit, with_action=same),
+            _result(after, unit, with_action=same),
+        ))  # fmt: skip
+    return pd.DataFrame(rows, columns=["Step", "What it did", "Decided by", "Before", "After"])
+
+
+def _result(outcome: Outcome | None, unit: str, with_action: bool) -> str:
+    """A result of a finding in a few words: "20 cells". ``with_action`` adds what is done,
+    when the amount alone does not tell two results apart."""
+    if outcome is None:
+        return "Not found"
+    if outcome.unchecked:
+        return "Not checked"
+    amount = _amount(outcome.affected, unit)
+    return f"{amount}: {outcome.label or 'Leave as it is'}" if with_action else amount
+
+
+def _loaded(step: Step, run: CleanRun) -> str:
+    """For a missing values finding, how many there were in the dataset as loaded, when not
+    as many as now; else ""."""
+    finding = step.finding
+    loaded = run.before.get(finding.column) if finding.column else None
+    if finding.kind != "missing" or loaded is None or loaded.missing == finding.affected:
+        return ""
+    return (
+        f"Missing in the dataset as loaded: {loaded.missing:,} "
+        f"({loaded.missing / max(loaded.rows, 1):.1%}); now {finding.affected:,}."
+    )
+
+
+@st.dialog("Affected by", width="large", icon=":material/link:")
+def _influences_dialog(finding: Finding, influences: pd.DataFrame, loaded: str) -> None:
+    """The steps that changed the result of ``finding`` (``_influences``), in a table."""
+    st.markdown(_title(finding))
+    st.caption(
+        "Applied steps that changed this result, in order. Before and After are this result "
+        "just before and just after each step."
+    )
+    st.dataframe(influences, hide_index=True, width="stretch")
+    if loaded:
+        st.caption(loaded)
+
+
+def _effect(step: Step) -> str:
+    """What an applied step did, in a few words: "made 22 values missing"."""
+    finding, op = step.finding, step.op
+    if op is None:
+        return "nothing"
+    if op.drops_rows:
+        return f"dropped {_amount(finding.affected, 'rows')}"
+    if isinstance(op, DropColumns):
+        return "dropped the column"
+    if finding.unit == "values":
+        return f"converted {_amount(finding.affected, 'values')}"
+    if op.makes_missing:
+        return f"made {_amount(finding.affected, 'values')} missing"
+    return f"changed {_amount(finding.affected, finding.unit)}"
 
 
 @st.dialog("Spelling variants", width="medium")
@@ -390,18 +508,25 @@ def _amount(n: int, unit: str) -> str:
 
 def _action(step: Step) -> None:
     """Selector of the action of a finding and, at its right, Reset: the way back to the
-    ruleset's choice. Drawn inside a horizontal container."""
+    ruleset's choice. Drawn inside a horizontal container.
+
+    The selector is empty while nobody has decided a finding whose default is to leave it
+    (``PENDING``), and when the action chosen was not applied (``NOT_APPLIED``: a limit
+    blocked it). Picking the option already shown changes nothing, so showing "Leave as it
+    is" or the blocked action would not let the user choose it."""
     finding = step.finding
     actions = list(finding.actions)
     if len(actions) == 1:
         return
     labels = {c.action: c.label for c in finding.choices} | {SKIP: "Leave as it is"}
-    # The current action is part of the key: when a rule or the ruleset changes it, the
+    empty = step.status in (PENDING, NOT_APPLIED)
+    # What it shows is part of the key: when a rule, the ruleset or Reset changes it, the
     # selector is drawn again showing it, instead of keeping an old choice.
-    key = state.widget_key(f"clean_action_{finding.key}_{step.action}")
+    shown = "undecided" if empty else step.chosen
+    key = state.widget_key(f"clean_action_{finding.key}_{shown}")
     st.selectbox(
-        "Action", actions, index=actions.index(step.action), key=key,
-        format_func=labels.__getitem__, label_visibility="collapsed",
+        "Action", actions, index=None if empty else actions.index(step.chosen), key=key,
+        format_func=labels.__getitem__, label_visibility="collapsed", placeholder=_UNDECIDED,
         on_change=_decide, args=(finding.key, key), width=_ACTION_WIDTH,
     )  # fmt: skip
     if step.decided_by == BY_USER:
@@ -415,7 +540,8 @@ def _action(step: Step) -> None:
 
 def _decide(finding: str, key: str) -> None:
     """Keep the action picked for ``finding`` as the user's decision (a callback)."""
-    state.set_clean_decision(finding, state.widget_value(key))
+    if (action := state.widget_value(key)) is not None:
+        state.set_clean_decision(finding, action)
 
 
 # Report

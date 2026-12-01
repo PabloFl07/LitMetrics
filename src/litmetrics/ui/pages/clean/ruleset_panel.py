@@ -12,6 +12,7 @@ Saving writes ``CleanConfig.rulesets_dir/<name>.json`` (``ruleset.save_ruleset``
 general rules and the column rules in use (only those this dataset checks), as the user picks.
 """
 
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -77,9 +78,15 @@ def _read(chosen: str) -> Ruleset:
 # Before the run
 
 
-def prepare(dataset_id: str, dataset_df: pd.DataFrame) -> tuple[Ruleset, str | None]:
+def prepare(
+    dataset_id: str, rules_df: Callable[[Ruleset], pd.DataFrame]
+) -> tuple[Ruleset, str | None]:
     """The ruleset the run uses (the copy being edited), and why the chosen ruleset could not
     be taken, if it could not (the copy then stays as it was).
+
+    ``rules_df`` gives the dataset as the column rules see it with a ruleset
+    (``Cleaner.rules_frame``): which of its column rules this dataset can check is decided on
+    it, after Types made text numbers or true/false, not on the dataset as loaded.
     """
     state.restore_widget(_SELECTOR, _STANDARD)
     if state.get_widget(_SELECTOR) not in _options():
@@ -88,7 +95,7 @@ def prepare(dataset_id: str, dataset_df: pd.DataFrame) -> tuple[Ruleset, str | N
     error = None
     if state.clean_draft_source() != chosen:
         try:
-            _take(_read(chosen), chosen, dataset_id, dataset_df)
+            _take(_read(chosen), chosen, dataset_id, rules_df)
         except RulesetError as failure:
             error = str(failure)
     draft = state.get_clean_draft()
@@ -97,18 +104,20 @@ def prepare(dataset_id: str, dataset_df: pd.DataFrame) -> tuple[Ruleset, str | N
         state.set_clean_draft(draft)
     if state.clean_domain_for() != dataset_id:
         # A new dataset: the rules of the ruleset it can check (the old ones were dropped).
-        kept, left_out = domain.applicable(draft.column_rules, dataset_df)
+        kept, left_out = domain.applicable(draft.column_rules, rules_df(draft))
         state.set_clean_domain(kept)
         state.set_clean_domain_for(dataset_id, left_out)
     return draft, error
 
 
-def _take(ruleset: Ruleset, chosen: str, dataset_id: str, dataset_df: pd.DataFrame) -> None:
+def _take(
+    ruleset: Ruleset, chosen: str, dataset_id: str, rules_df: Callable[[Ruleset], pd.DataFrame]
+) -> None:
     """Make ``ruleset`` the one being edited. Its column rules replace those in use, keeping
     only those the dataset can check; a ruleset without any keeps those in use."""
     state.set_clean_draft(ruleset, chosen)
     if ruleset.column_rules or state.clean_domain_for() != dataset_id:
-        kept, left_out = domain.applicable(ruleset.column_rules, dataset_df)
+        kept, left_out = domain.applicable(ruleset.column_rules, rules_df(ruleset))
         state.set_clean_domain(kept)
         state.set_clean_domain_for(dataset_id, left_out)
 
@@ -118,7 +127,7 @@ def _take(ruleset: Ruleset, chosen: str, dataset_id: str, dataset_df: pd.DataFra
 
 def draw(draft: Ruleset, error: str | None, dataset_df: pd.DataFrame) -> None:
     """Header, selector with its menu, and the general rules of ``draft`` with their Edit
-    button. ``dataset_df`` is the dataset being cleaned: which column rules it can check."""
+    button. ``dataset_df`` is the dataset as the column rules see it: which of them it can check."""
     for level, message in state.pop_clean_messages():
         _SHOW[level](text.md(message))
     labels = _options()

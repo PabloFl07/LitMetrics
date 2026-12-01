@@ -12,7 +12,7 @@ from typing import Any
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from litmetrics.core import report as quality_report
-from litmetrics.core.clean.engine import CleanRun
+from litmetrics.core.clean.engine import APPLIED, LEFT, PENDING, UNCHECKED, CleanRun, Step
 from litmetrics.core.clean.stats import ColumnStats
 
 
@@ -84,9 +84,12 @@ def build(run: CleanRun) -> dict[str, Any]:
                 "unit": s.finding.unit,
                 "action": s.action,
                 "action_label": _label(s),
+                "status": s.status,
                 "decided_by": s.decided_by,
                 "rule": s.rule,
                 "why": s.why,
+                # Numbers (from 1, as listed) of the earlier steps that changed its result.
+                "after": [influence.step + 1 for influence in s.after],
             }
             for s in run.steps
         ],
@@ -97,9 +100,17 @@ def build(run: CleanRun) -> dict[str, Any]:
     }
 
 
-def _label(step: Any) -> str:
-    choice = step.finding.choice(step.action)
-    return choice.label if choice is not None else "Nothing (reported only)"
+def _label(step: Step) -> str:
+    """What was done, for the report: the action applied, or why nothing was."""
+    if step.status == APPLIED:
+        choice = step.finding.choice(step.action)
+        return choice.label if choice is not None else step.action
+    other = {LEFT: "Left as it is", PENDING: "Nothing: not decided", UNCHECKED: "Not checked"}
+    if step.status in other:
+        return other[step.status]
+    choice = step.finding.choice(step.chosen)
+    label = choice.label if choice is not None else step.chosen
+    return f"Not applied ({label})"
 
 
 def to_json(run: CleanRun) -> str:

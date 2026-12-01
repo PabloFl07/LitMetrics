@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 
 from litmetrics.core.clean import ops
+from litmetrics.core.clean.domain import problems as rule_problems
 from litmetrics.core.clean.stats import ColumnStats, StatsBook
 
 # The action that leaves a finding without an operation: nothing changes, it is only reported.
@@ -111,6 +112,9 @@ class Finding:
         changes: Every value the finding would change, what it becomes and the rows that hold
             it, most frequent first: all of them, where ``examples`` only shows a few
             (spelling variants).
+        reads: The columns the finding depends on, when they are not just ``column``: a column
+            rule between two columns reads both. Empty: ``column``, or every column when
+            ``column`` is None. What tells the engine which earlier steps may have changed it.
     """
 
     kind: str
@@ -125,6 +129,7 @@ class Finding:
     subject: str = ""
     emphasis: tuple[str, ...] = ()
     changes: tuple[tuple[str, str, int], ...] = ()
+    reads: tuple[str, ...] = ()
 
     @property
     def key(self) -> str:
@@ -135,6 +140,11 @@ class Finding:
     @property
     def actions(self) -> tuple[str, ...]:
         return (*(c.action for c in self.choices), SKIP)
+
+    @property
+    def unchecked(self) -> bool:
+        """Whether it only says that a column rule could not be checked."""
+        return not self.choices and not self.affected
 
     def choice(self, action: str) -> Choice | None:
         return next((c for c in self.choices if c.action == action), None)
@@ -389,7 +399,7 @@ def negatives(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Finding]
         if s.kind != "number" or share is None or share == 1 or share < NONNEGATIVE_SHARE:
             continue
         column = df[s.name]
-        found = column[column < 0].value_counts()
+        found = column[(column < 0).fillna(False).to_numpy(dtype=bool)].value_counts()
         findings.append(Finding(
             "negatives", s.name, f"Negative values in '{s.name}'",
             f"{share:.1%} of the values are 0 or more: negatives are likely typos or codes.",
@@ -428,11 +438,25 @@ def future_dates(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Findi
 
 
 def domain(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Finding]:
-    """Values that break a domain rule. By default they are made missing."""
+    """Values that break a domain rule. By default they are made missing.
+
+    A rule is checked against the dataset as the stages before left it, not as loaded: the
+    Types stage may have made a text column numbers or true/false, and a rule written for the
+    text ("activo in si, no") would then find every value broken; so would one written for
+    true/false when the user leaves the column as text. Such a rule is not checked:
+    it gives a finding with no action that says why (``Finding.unchecked``).
+    """
     findings = []
     for check in ctx.domain:
-        if check.column not in df.columns or (check.other and check.other not in df.columns):
-            continue  # not a rule of this dataset (``domain.applicable`` leaves them out)
+        reads = (check.column,) if check.other is None else (check.column, check.other)
+        if found := rule_problems(check, df):
+            findings.append(Finding(
+                "domain", check.column, f"'{check.text}' not checked",
+                f"Not checked: {' '.join(found)} Write the rule for what the column holds "
+                "after the steps before it.",
+                0, "cells", (), (), SKIP, subject=check.text, reads=reads,
+            ))  # fmt: skip
+            continue
         broken = check.broken(df)
         n = int(broken.sum())
         if n == 0:
@@ -447,7 +471,7 @@ def domain(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Finding]:
         findings.append(Finding(
             "domain", check.column, f"Values that break '{check.text}'",
             f"Breaks your rule {check.text}.", n, "cells", _counted(shown),
-            tuple(choices), "set_missing", subject=check.text,
+            tuple(choices), "set_missing", subject=check.text, reads=reads,
         ))  # fmt: skip
     return findings
 
