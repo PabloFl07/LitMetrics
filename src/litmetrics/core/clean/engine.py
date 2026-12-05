@@ -1,13 +1,17 @@
 """The cleaning engine: runs the detectors stage by stage and applies what is decided.
 
-    dataset ─► text ─► types ─► invalid ─► domain ─► outliers ─► duplicates ─► columns
-            ─► missing ─► names ─► clean dataset + the operations applied + a report
+    dataset ─► text ─► types ─► invalid ─► domain ─► outliers ─► columns ─► missing
+            ─► duplicates ─► names ─► clean dataset + the operations applied + a report
 
 The stages always run in this order (``detectors.STAGES``), whatever the ruleset says:
 - Text before types and duplicates: " Vigo" and "VIGO" hide repeated rows and categories.
 - Invalid values and domain rules before outliers: wrong values widen the spread and hide them.
 - Columns after values: a column is only constant once its spellings are unified.
 - Missing values after all of those: each of them can make more.
+- Duplicate rows after missing values: two rows apart only by a missing value may be equal
+  once it is filled. The price: the mean, median or mode used to fill, and the limits of
+  outliers, are computed with the duplicate rows still in, so many duplicates bias them.
+  Missing a duplicate is worse than a fill value slightly off.
 - Column names last: column rules and every other stage name columns as the dataset was
   loaded, so a rename never leaves a rule without its column.
 
@@ -60,6 +64,9 @@ from litmetrics.core.clean.ruleset import (
 )
 from litmetrics.core.clean.stats import ColumnStats, StatsBook
 
+# Kinds of finding whose operation changes how values are written, not what they mean: they
+# do not count towards the ruleset's limit of cells changed (``_cost``).
+_FORM_ONLY = frozenset({"spaces"})
 # Stage of the column rules (``detectors.domain``).
 _RULES_STAGE = "domain"
 # What became of a step (``Step.status``).
@@ -524,7 +531,7 @@ class Cleaner:
         if op is None or step.off:
             # SKIP, a choice with nothing to apply, or a column rule turned off.
             return step, None
-        rows_cost, cells_cost = _cost(finding, op)
+        rows_cost, cells_cost = _cost(original, finding, op)
         over = _over_limit(
             ruleset.limits, totals.rows, totals.cells,
             tally.dropped + rows_cost, tally.changed + cells_cost,
@@ -717,17 +724,22 @@ def affects(op: ops.Op, finding: Finding) -> bool:
     return bool(changed & set(names)) if names else bool(changed)
 
 
-def _cost(finding: Finding, op: ops.Op) -> tuple[int, int]:
-    """(rows dropped, cells changed) by applying ``op`` for ``finding``.
+def _cost(detected: Finding, finding: Finding, op: ops.Op) -> tuple[int, int]:
+    """(rows dropped, cells changed) by applying ``op`` for ``finding`` (``detected`` before
+    ``_narrow``).
 
-    A type conversion ("values") changes no meaning, so it does not count as cells changed:
-    otherwise turning one yes/no column into booleans would use up the limit of a narrow table.
+    Only changes of meaning count as cells changed, so that changes of form never use up the
+    limit before the defaults that come later (markers, negatives, column rules): a type
+    conversion ("values") or extra spaces count nothing, and a spelling choice counts the
+    variants it merges, not the letter case it gives the rest of the column.
     """
     if op.drops_rows:
         return finding.affected, 0
-    if finding.unit == "cells":
-        return 0, finding.affected
-    return 0, 0
+    if finding.kind in _FORM_ONLY or finding.unit != "cells":
+        return 0, 0
+    if finding.kind == "spelling":
+        return 0, detected.affected
+    return 0, finding.affected
 
 
 def _over_limit(limits: Limits, rows: int, cells: int, dropped: int, changed: int) -> str:

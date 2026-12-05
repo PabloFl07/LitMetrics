@@ -43,9 +43,13 @@ NUMBERS_MIN_SHARE = 0.95
 # Distinct values looked at first (the most frequent): a column where clearly fewer of them
 # are numbers is not looked at further.
 NUMBERS_PROBE = 1_000
-# Distinct values above which a text column is free text (names, emails), not a category, and
-# spelling variants are not merged: two people may share a name written differently.
+# Distinct values above which a text column is not looked at for spelling variants: comparing
+# them all is slow, and so many is free text (emails, addresses). Fewer may still be names, so
+# a spelling finding never changes anything by default and its reason warns about it.
 CATEGORY_MAX_DISTINCT = 1_000
+# Characters that keep their meaning in a spelling, besides letters, digits and symbols
+# (Unicode category S: "+", "$", "€"): "C#" is not "C", "50%" is not "50".
+SPELLING_KEEPS = frozenset("#%&@*")
 # A category is infrequent when it holds less than this share of the present values.
 INFREQUENT_SHARE = 0.01
 # Most distinct values of a column whose rare categories are looked for: more, and the
@@ -230,9 +234,25 @@ def _texts(stats: StatsBook) -> list[ColumnStats]:
 
 
 def _plain(text: str) -> str:
-    """A spelling without accents, case, punctuation or extra spaces: " A CORUÑA" -> "a coruna"."""
-    ascii_text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
-    return " ".join(re.sub(r"[^a-z0-9 ]", " ", ascii_text.casefold()).split())
+    """A spelling without accents, case, punctuation or extra spaces: " A CORUÑA" -> "a coruna".
+
+    Signs and symbols that carry meaning stay: "-5" is not "5", "C++" is not "C", "+34" is not
+    "34". A minus is a sign before a digit, not after a letter or digit ("2-5" is a range).
+    """
+    signed = re.sub(r"(?<![^\W_])[-\u2212](?=\d)", "\u2212", text.casefold())
+    kept = []
+    for char in unicodedata.normalize("NFKD", signed):
+        category = unicodedata.category(char)
+        if category == "Mn":  # an accent stored apart from its letter
+            continue
+        meaningful = char.isalnum() or category[0] == "S" or char in SPELLING_KEEPS
+        kept.append(char if meaningful else " ")
+    return " ".join("".join(kept).split())
+
+
+def _accents(text: str) -> int:
+    """How many accents ``text`` has: "Coruña" 1, "Coruna" 0."""
+    return sum(unicodedata.category(c) == "Mn" for c in unicodedata.normalize("NFKD", text))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -290,12 +310,13 @@ LETTER_CASES: tuple[tuple[str, str, Callable[[str], str]], ...] = (
 
 def _base_spelling(spellings: list[str], counts: Mapping[str, int]) -> str:
     """The accents and punctuation most rows of a group use, whatever their case: a letter
-    case cannot tell "Coruña" from "Coruna". The first (most frequent) one wins a tie."""
+    case cannot tell "Coruña" from "Coruna". In a tie the one with more accents wins (an
+    accent is dropped by keyboards, seldom added), then the first (most frequent) one."""
     rows: dict[str, int] = {}
     for value in spellings:
         folded = value.casefold()
         rows[folded] = rows.get(folded, 0) + counts[value]
-    best = max(rows, key=rows.__getitem__)
+    best = max(rows, key=lambda folded: (rows[folded], _accents(folded)))
     return next(v for v in spellings if v.casefold() == best)
 
 
@@ -305,6 +326,10 @@ def spelling_variants(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[
     Each choice writes the whole column in one letter case, values without variants too, and
     each group of variants with one spelling (``_base_spelling``). Nothing by default: no case
     is right for every column (names, country codes), so the user picks it.
+
+    Columns with many distinct values are left out (``CATEGORY_MAX_DISTINCT``), and so are
+    values with no letter ("-5", "1,5"): numbers are the Types stage's, and their
+    punctuation is their meaning.
     """
     findings = []
     for s in _texts(stats):
@@ -314,9 +339,11 @@ def spelling_variants(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[
         counts = {str(v): int(n) for v, n in s.counts.items()}
         groups: dict[str, list[str]] = {}
         for value in counts:  # most frequent first
-            # Nothing left to compare ("?", a text in another alphabet): a group of its own.
-            # The space keeps it apart from the plain spellings, which never start with one.
-            groups.setdefault(_plain(value) or f" {value}", []).append(value)
+            # No letter to compare ("?", "-5", "1,5"): a group of its own. The space keeps it
+            # apart from the plain spellings, which never start with one.
+            plain = _plain(value)
+            letters = any(c.isalpha() for c in plain)
+            groups.setdefault(plain if letters else f" {value}", []).append(value)
         variants = [g for g in groups.values() if len(g) > 1]
         if not variants:
             continue
@@ -341,8 +368,8 @@ def spelling_variants(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[
         ]
         findings.append(Finding(
             "spelling", s.name, f"Possible spelling variants in '{s.name}'",
-            "Equal but for case, accents or punctuation. Choosing a case writes the whole "
-            "column in it.",
+            "Equal but for case, accents or punctuation, but they may still be different "
+            "things, such as two people's names. Choosing a case writes the whole column in it.",
             sum(counts[v] for g in variants for v in g[1:]), "cells",
             tuple(" / ".join(map(_q, g)) for g in variants[:EXAMPLES]),
             tuple(choices), SKIP,
@@ -783,9 +810,9 @@ STAGES: tuple[tuple[str, tuple[Detector, ...]], ...] = (
     )),
     ("domain", (Detector("domain", domain, uses=("domain",)),)),
     ("outliers", (Detector("outliers", outliers), Detector("infrequent", infrequent))),
-    ("duplicates", (Detector("duplicates", duplicate_rows),)),
     ("columns", (Detector("useless", useless_columns),)),
     ("missing", (Detector("missing", missing),)),
+    ("duplicates", (Detector("duplicates", duplicate_rows),)),
     # Last: every stage before, and the column rules, use the names of the dataset as loaded.
     ("names", (Detector("names", column_names),)),
 )  # fmt: skip

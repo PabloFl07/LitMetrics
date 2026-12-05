@@ -13,7 +13,7 @@ change up to {{ (report.limits.max_cells_changed * 100) | pct }} % of the cells.
 | Rows | {{ s.rows_before | num }} | {{ s.rows_after | num }} |
 | Columns | {{ s.columns_before | num }} | {{ s.columns_after | num }} |
 
-{{ s.findings | num }} findings, {{ s.applied | num }} applied: {{ s.rows_dropped | num }} rows dropped and {{ s.cells_changed | num }} cells changed, in {{ s.seconds }} s.
+{{ s.findings | num }} findings, {{ s.applied | num }} applied: {{ s.rows_dropped | num }} rows dropped and {{ s.cells_changed | num }} cells changed (changes of form only, such as spaces, letter case or types, are not counted), in {{ s.seconds }} s.
 
 ## Steps
 

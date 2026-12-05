@@ -22,7 +22,7 @@
 <body>
 <h1>Cleaning report</h1>
 <p>Ruleset <code>{{ report.ruleset }}</code>. {{ s.findings }} findings, {{ s.applied }} applied:
-{{ "{:,}".format(s.rows_dropped) }} rows dropped and {{ "{:,}".format(s.cells_changed) }} cells changed, in {{ s.seconds }} s.</p>
+{{ "{:,}".format(s.rows_dropped) }} rows dropped and {{ "{:,}".format(s.cells_changed) }} cells changed (changes of form only, such as spaces, letter case or types, are not counted), in {{ s.seconds }} s.</p>
 <table>
 <tr><th></th><th>Before</th><th>After</th></tr>
 <tr><td>Rows</td><td class="n">{{ "{:,}".format(s.rows_before) }}</td><td class="n">{{ "{:,}".format(s.rows_after) }}</td></tr>
