@@ -13,6 +13,8 @@ FRAME = pd.DataFrame(
         "city": ["Vigo", "Lugo"],
         "start": pd.to_datetime(["2024-01-01", "2024-02-01"]),
         "end": pd.to_datetime(["2024-03-01", "2024-01-15"]),
+        "active": pd.array([True, None], dtype="boolean"),
+        "postcode": [28001, 15002],
     }
 )
 
@@ -28,13 +30,18 @@ FRAME = pd.DataFrame(
                      id="date-as-iso"),
         pytest.param(("end", ">=", "ignored", "start"), Check("end", ">=", None, "start"),
                      id="other-column-wins"),
+        pytest.param(("active", "in", "Sí, false", None), Check("active", "in", (True, False)),
+                     id="true-false-words"),
+        pytest.param(("postcode", "pattern", r"\d{5}", None),
+                     Check("postcode", "pattern", r"\d{5}"), id="pattern-on-whole-numbers"),
     ],
 )  # fmt: skip
 def test_typed_rule_is_read_for_the_column_type(row, expected):
     """A rule typed as text becomes the check the user meant, in the column's type.
 
     Case: "120" compared as text with a number column, a trailing comma making an empty
-    value, or a date in another format never matching.
+    value, a date in another format never matching, "false" kept as text for a true/false
+    column, or a pattern refused on postcodes read as whole numbers.
     Affects: core/clean/domain.py (check_from_text)
     How: reads one row of each kind and compares with the expected ``Check``.
     """
@@ -50,6 +57,8 @@ def test_typed_rule_is_read_for_the_column_type(row, expected):
         pytest.param(("city", ">", "a", None), "not a number or a date", id="text-compared"),
         pytest.param(("age", ">=", None, "city"), "not both", id="mixed-columns"),
         pytest.param(("height", ">", "1", None), "not a column", id="unknown-column"),
+        pytest.param(("active", "==", "maybe", None), "not true or false", id="not-true-false"),
+        pytest.param(("age", "pattern", r"\d+", None), "whole numbers", id="pattern-decimals"),
     ],
 )
 def test_impossible_rule_is_refused_with_the_reason(row, message):
@@ -69,9 +78,13 @@ def test_rules_survive_the_editor():
 
     Case: "0, 120" shown as "0.0, 120.0" and the editor drifting on every apply.
     Affects: core/clean/domain.py (check_fields, check_from_text)
-    How: round-trips two rules through ``check_fields`` + ``check_from_text``.
+    How: round-trips three rules through ``check_fields`` + ``check_from_text``.
     """
-    checks = (Check("age", "between", (0.0, 120.0)), Check("end", ">=", None, "start"))
+    checks = (
+        Check("age", "between", (0.0, 120.0)),
+        Check("end", ">=", None, "start"),
+        Check("active", "==", True),
+    )
     rows = [domain.check_fields(c) for c in checks]
     assert rows[0]["value"] == "0, 120"
     assert tuple(domain.check_from_text(**r, df=FRAME) for r in rows) == checks

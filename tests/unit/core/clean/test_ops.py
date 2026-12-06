@@ -53,18 +53,83 @@ def test_check_never_breaks_on_missing_values(check, broken):
     assert check.broken(df).tolist() == broken
 
 
-def test_set_missing_on_integers_keeps_the_others():
-    """Making a value of an integer column missing keeps the other values exact.
+@pytest.mark.parametrize("dtype", ["str", "category"])
+@pytest.mark.parametrize(
+    ("op", "value", "broken"),
+    [
+        pytest.param("==", "vigo", [False, False, True, True, False], id="equal"),
+        pytest.param("!=", "vigo", [True, True, False, False, False], id="not-equal"),
+        pytest.param("in", ("VIGO", "a coruña"), [False, False, False, True, False], id="in"),
+        pytest.param("not_in", ("VIGO", "a coruña"), [True, True, True, False, False],
+                     id="not-in"),
+        pytest.param("pattern", "Vigo", [False, True, True, True, False], id="pattern"),
+    ],
+)  # fmt: skip
+def test_column_rule_ignores_the_case_of_text(dtype, op, value, broken):
+    """A column rule finds a text whatever its case; accents, and the case in a pattern, count.
 
-    Case: ``where`` on ``int64`` failing or rounding big integers.
-    Affects: core/clean/ops.py (SetMissing)
-    How: blanks 999 in an ``int64`` column.
+    Case: "VIGO" made missing by ``city == vigo``, only one side casefolded, ``!=`` and
+    ``not_in`` left out, a missing value broken by them, or a pattern changed too.
+    Affects: core/clean/ops.py (Check.broken, Check.texts)
+    How: checks "Vigo", "VIGO", two spellings of "A Coruña" and a missing value.
     """
-    df = pd.DataFrame({"age": [30, 999, 41]})
-    out = ops.SetMissing("age", (999.0,)).apply(df)
-    assert out["age"].isna().tolist() == [False, True, False]
-    assert out["age"].dropna().tolist() == [30, 41]
-    assert df["age"].tolist() == [30, 999, 41]
+    df = pd.DataFrame({"c": pd.Series(["Vigo", "VIGO", "A CORUÑA", "A Coruna", None], dtype=dtype)})
+    assert ops.Check("c", op, value).broken(df).tolist() == broken
+
+
+def test_general_rule_on_each_value_compares_text_as_written():
+    """The condition on each value of a general rule still tells "Vgo" from "VGO".
+
+    Case: ignoring the case in column rules also changing which values general rules touch.
+    Affects: core/clean/ops.py (Check.holds)
+    How: looks for one of two spellings that differ only in case.
+    """
+    df = pd.DataFrame({"c": ["Vgo", "VGO"]})
+    assert ops.Check("c", "in", ("Vgo",)).holds(df).tolist() == [True, False]
+
+
+def test_set_missing_on_integers_keeps_the_others():
+    """Making a value of an integer column missing keeps the other values exact, as integers.
+
+    Case: the column turned into floats: ids above 2**53 rounded, a postcode read as
+    "15001.0" by a pattern.
+    Affects: core/clean/ops.py (SetMissing, _blank)
+    How: blanks 999 in an ``int64`` column with an id that a float cannot hold.
+    """
+    big = 2**53 + 1
+    df = pd.DataFrame({"id": [30, 999, big]})
+    out = ops.SetMissing("id", (999.0,)).apply(df)
+    assert out["id"].dtype == "Int64"
+    assert out["id"].isna().tolist() == [False, True, False]
+    assert [int(v) for v in out["id"].dropna()] == [30, big]
+    assert df["id"].tolist() == [30, 999, big]
+
+
+@pytest.mark.parametrize(
+    ("dtype", "op", "expected"),
+    [
+        pytest.param("Int64", ops.FillValue("x", 3.5), [1.0, 100.0, 3.5], id="fill-decimal"),
+        pytest.param("Int64", ops.Clip("x", 2.5, 50.0), [2.5, 50.0, None], id="clip-decimal"),
+        pytest.param("UInt8", ops.ClipWhere(ops.Check("x", ">=", 300.0)), [300, 300, None],
+                     id="bound-above-range"),
+        pytest.param("UInt8", ops.ClipWhere(ops.Check("x", "<=", -5.0)), [-5, -5, None],
+                     id="bound-below-range"),
+        pytest.param("UInt8", ops.ClipWhere(ops.Check("x", ">=", other="y")), [400, 100, None],
+                     id="column-above-range"),
+    ],
+)  # fmt: skip
+def test_integers_with_missing_values_take_any_new_value(dtype, op, expected):
+    """An operation can write a decimal, or a number out of range, in a nullable integer
+    column: the column takes a type that holds it.
+
+    Case: "Invalid value '3.5' for dtype 'Int64'" or "300 out of bounds for uint8", which
+    stopped the whole run.
+    Affects: core/clean/ops.py (FillValue, Clip, ClipWhere, _holding)
+    How: applies each operation to 1, 100 and a missing value, and compares the values.
+    """
+    df = pd.DataFrame({"x": pd.Series([1, 100, None], dtype=dtype), "y": [400, 50, 7]})
+    out = op.apply(df)["x"]
+    assert [None if pd.isna(v) else v for v in out] == expected
 
 
 @pytest.mark.parametrize(

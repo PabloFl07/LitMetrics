@@ -2,6 +2,7 @@
 rulesets (JSON files with general rules, column rules and limits). Unit level."""
 
 import json
+from dataclasses import replace
 
 import pytest
 from fixtures.rulesets import rule, ruleset, when
@@ -9,15 +10,19 @@ from fixtures.rulesets import rule, ruleset, when
 from litmetrics.core.clean.detectors import Choice, Finding
 from litmetrics.core.clean.ops import Check
 from litmetrics.core.clean.ruleset import (
+    Ruleset,
     RulesetError,
     Totals,
+    built_in_ruleset,
+    built_in_rulesets,
     condition_value,
+    delete_ruleset,
     file_stem,
     parse_ruleset,
     ruleset_json,
     ruleset_of,
     save_ruleset,
-    standard_ruleset,
+    user_rulesets,
 )
 from litmetrics.core.clean.stats import ColumnStats
 
@@ -166,6 +171,30 @@ def test_first_matching_rule_decides():
     assert parse_ruleset(ruleset_json(first)) == first
 
 
+def test_a_rule_turned_off_gives_way_to_the_next_but_not_to_its_copy():
+    """A rule turned off decides nothing, nor do its copies; ``if_on`` gives those turned off
+    that would decide, not the ones after a rule in use.
+
+    Case: a rule written twice still deciding through its copy, so turning it off does
+    nothing, or a rule said to affect a finding that an earlier rule in use decides.
+    Affects: core/clean/ruleset.py (Ruleset.decide, Ruleset.if_on)
+    How: three rules that match one finding, the first one also repeated after it
+    and before the last;
+    turns off the first, then the first and the last.
+    """
+    median, mean, leave = (rule(action=a) for a in ("fill_median", "fill_mean", "skip"))
+    full = ruleset_of(ruleset(rules=[median, median, mean, median, leave]))
+    first, middle, last = full.rules[0], full.rules[2], full.rules[4]
+    found, stats = _missing(), _stats("number", 5)
+    assert full.if_on(found, stats) == ()
+    for off in ({first.text}, {first.text, last.text}):
+        used = replace(full, rules_off=frozenset(off))
+        assert used.decide(found, stats) == middle
+        assert used.if_on(found, stats) == (first,)
+    every = replace(full, rules_off=frozenset(r.text for r in full.rules))
+    assert every.decide(found, stats) is None
+
+
 @pytest.mark.parametrize(
     ("unit", "affected", "share"),
     [
@@ -283,15 +312,28 @@ def test_written_ruleset_reads_back_the_same():
                                                    "duplicates"]  # fmt: skip
 
 
-def test_standard_ruleset_is_valid_and_leaves_missing_values_alone():
+def test_built_in_rulesets_are_numbered_and_each_reads():
+    """Every ruleset shipped with litmetrics is named "litmetrics-<n>" and is valid.
+
+    Case: a built-in file renamed without its "name", or one that fails to parse, which the
+    selector of the Cleaning page would offer and then fail on.
+    Affects: core/clean/ruleset.py (built_in_rulesets, built_in_ruleset), rulesets/
+    How: lists the built-in rulesets and reads each one.
+    """
+    names = built_in_rulesets()
+    assert names[0] == "litmetrics-1"
+    assert [built_in_ruleset(name).name for name in names] == list(names)
+
+
+def test_built_in_ruleset_is_valid_and_leaves_missing_values_alone():
     """The shipped ruleset reads, and none of its rules fills or drops missing values.
 
     Case: a broken built-in ruleset (every run fails), or one that imputes by default.
-    Affects: core/clean/ruleset.py (standard_ruleset), rulesets/standard.json
+    Affects: core/clean/ruleset.py (built_in_ruleset), rulesets/litmetrics-1.json
     How: reads it and looks at the findings its rules decide.
     """
-    standard = standard_ruleset()
-    assert standard.name == "standard"
+    standard = built_in_ruleset()
+    assert standard.name == "litmetrics-1"
     assert all(rule.subject != "missing" for rule in standard.rules)
     assert standard.limits.max_rows_dropped < 1
     assert not standard.column_rules
@@ -318,18 +360,60 @@ def test_file_name_comes_from_the_ruleset_name(name, expected):
 
 
 @pytest.mark.parametrize(
-    "name", ["standard", "Standard", " !! "], ids=["reserved", "reserved-caps", "empty"]
+    "name",
+    ["litmetrics-1", "LitMetrics 1", "litmetrics-7", "No ruleset", " !! "],
+    ids=["built-in", "built-in-caps", "built-in-to-come", "no-ruleset", "empty"],
 )
 def test_file_name_refuses_reserved_and_empty_names(name):
-    """No user ruleset can take the built-in ruleset's name, nor a name with no letters.
+    """No user ruleset can take a built-in ruleset's name, nor a name with no letters.
 
-    Case: a user file ``standard.json`` hiding the ruleset shipped with litmetrics, or a
-    ruleset saved as ``.json``.
+    Case: a user file ``litmetrics-1.json`` hiding a ruleset shipped with litmetrics (or one
+    shipped later), a "No ruleset" file passing for the empty one, or a ruleset saved as
+    ``.json``.
     Affects: core/clean/ruleset.py (file_stem)
     How: asks the stem of each name and expects a ``RulesetError``.
     """
     with pytest.raises(RulesetError):
         file_stem(name)
+
+
+def test_deleting_removes_only_that_saved_file(tmp_path):
+    """Deleting a saved ruleset removes its file and leaves the others; deleting it twice, as
+    two tabs may, is not an error.
+
+    Case: the wrong file deleted, or a second deletion (the file already gone) shown as a
+    failure.
+    Affects: core/clean/ruleset.py (delete_ruleset, user_rulesets)
+    How: saves two rulesets, deletes one twice and lists the folder.
+    """
+    for name in ("Clientes", "Sensores"):
+        save_ruleset(Ruleset(name), tmp_path)
+    delete_ruleset(tmp_path, "clientes")
+    delete_ruleset(tmp_path, "clientes")
+    assert list(user_rulesets(tmp_path)) == ["sensores"]
+
+
+@pytest.mark.parametrize(
+    "stem",
+    ["../sensores", "", ".hidden", "litmetrics-1", "no-ruleset"],
+    ids=["path", "empty", "hidden", "built-in", "no-ruleset"],
+)
+def test_deleting_refuses_paths_and_built_in_names(tmp_path, stem):
+    """Only a saved ruleset of the folder can be deleted: never a path out of it, nor a
+    built-in name.
+
+    Case: a stem with "/" or ".." deleting a file outside the rulesets folder.
+    Affects: core/clean/ruleset.py (delete_ruleset)
+    How: puts a file one level up and asks to delete it, and the built-in names, expecting a
+    ``RulesetError`` and the file still there.
+    """
+    folder = tmp_path / "rulesets"
+    folder.mkdir()
+    outside = tmp_path / "sensores.json"
+    outside.write_text("{}", "utf-8")
+    with pytest.raises(RulesetError):
+        delete_ruleset(folder, stem)
+    assert outside.exists()
 
 
 def test_saving_does_not_overwrite_without_permission_nor_leave_temporary_files(tmp_path):

@@ -46,10 +46,11 @@ def customers(n: int = 2_000, seed: int = 1) -> pd.DataFrame:
     """Customers of a shop, in Spanish.
 
     Planted: a column name with spaces (" nombre "), names in capitals and with double
-    spaces, cities written several ways and "?" for missing, ages 999 (sentinel) and 150
-    (outliers), negative incomes, sign-up dates 1900-01-01 and in the future, leaving dates
-    before the sign-up (a domain rule between columns), yes/no in five spellings, discounts
-    as text with "%", an empty column, a constant column and duplicate rows (``PLANTED``).
+    spaces, cities written several ways and "?" for missing, ages 999 and 150
+    (outliers), negative incomes, sign-up dates 1900-01-01 (out of range) and in the future,
+    leaving dates before the sign-up (a domain rule between columns), yes/no in five
+    spellings, discounts as text with "%", an empty column, a constant column and duplicate
+    rows (``PLANTED``).
     """
     rng = np.random.default_rng(seed)
     names = (rng.choice(_FIRST, n) + " " + rng.choice(_LAST, n)).astype(object)
@@ -96,7 +97,7 @@ def customers(n: int = 2_000, seed: int = 1) -> pd.DataFrame:
 def sensors(n: int = 2_000, seed: int = 2) -> pd.DataFrame:
     """Readings of environmental sensors, in English.
 
-    Planted: temperatures -999 (sentinel) and 3 % missing, humidity over 100 (a domain rule
+    Planted: temperatures -999 (negative) and 3 % missing, humidity over 100 (a domain rule
     between 0 and 100), battery states in several cases and with spaces, "n/a" for no status,
     readings in the future, and duplicate rows (``PLANTED``).
     """

@@ -346,7 +346,13 @@ def test_analyst_writes_a_rule_into_a_ruleset_and_reuses_it_on_another_file(app:
     go_to(page, "Cleaning")
 
     side = page.locator(".st-key-clean_side")
-    menu = side.locator(".st-key-clean_ruleset_menu button").first  # the "..." menu
+    box = side.locator(".st-key-clean_ruleset_box")  # the ruleset box, an expander
+
+    def open_box() -> None:
+        if box.locator("details[open]").count() == 0:
+            box.locator("summary").click()
+            wait_idle(page)
+
     side.locator(".st-key-clean_rules_edit button").click()
     wait_idle(page)
     dialog = page.get_by_role("dialog")
@@ -362,14 +368,17 @@ def test_analyst_writes_a_rule_into_a_ruleset_and_reuses_it_on_another_file(app:
     dialog.get_by_role("button", name="Apply rules").click()
     wait_idle(page)
     expect(page.get_by_role("dialog")).to_have_count(0)
-    expect(side.locator('[class*="st-key-clean_general_rule_"]').last).to_contain_text("drop_rows")
-    expect(side).to_contain_text("Edited")  # the badge: the rules differ from the standard
+    expect(side.locator('[class*="st-key-clean_general_rule_"]').last).to_contain_text(
+        "Drop the rows with negative values in number columns"
+    )
+    expect(side).to_contain_text("Edited")  # the badge: rules added to "No ruleset"
     # The finding's expander, by its key: the rule's own entry in Steps lists it too.
     negatives = page.locator(".st-key-w_clean_step_negatives-ingresos")
     expect(negatives).to_contain_text("Applied")
 
-    menu.click()
-    page.get_by_role("button", name="Save as").click()
+    open_box()
+    box.get_by_role("button", name="Save", exact=True).click()
+    wait_idle(page)
     dialog = page.get_by_role("dialog")
     dialog.get_by_role("textbox", name="Name").fill("Clientes")
     dialog.get_by_role("textbox", name="Name").press("Enter")
@@ -379,11 +388,11 @@ def test_analyst_writes_a_rule_into_a_ruleset_and_reuses_it_on_another_file(app:
     expect(page.get_by_role("dialog")).to_have_count(0)
     expect(side).to_contain_text("clientes.json.")  # "Saved as .../clientes.json."
     expect(side).not_to_contain_text("Edited")  # the saved ruleset is the one chosen
-    menu.click()
+    expect(box.locator("summary")).to_contain_text("Clientes")
+    open_box()
     with page.expect_download(timeout=RUN_TIMEOUT * 1000) as info:
-        page.get_by_role("button", name="Download", exact=True).click()
+        box.get_by_role("button", name="Download", exact=True).click()
     assert info.value.suggested_filename == "clientes.json"
-    page.keyboard.press("Escape")
     # Saved where the user keeps it, under its name: the uploader only takes .json files.
     ruleset_file = tmp_path / info.value.suggested_filename
     info.value.save_as(ruleset_file)
@@ -393,11 +402,10 @@ def test_analyst_writes_a_rule_into_a_ruleset_and_reuses_it_on_another_file(app:
     go_to(page, "Load")
     upload(page, sensors)
     go_to(page, "Cleaning")
-    menu.click()
-    page.locator('[data-testid="stFileUploaderDropzoneInput"]').last.set_input_files(ruleset_file)
+    open_box()
+    box.locator('[data-testid="stFileUploaderDropzoneInput"]').set_input_files(ruleset_file)
     wait_idle(page)
-    page.keyboard.press("Escape")
-    expect(side).to_contain_text("Loaded Clientes (2 rules).")
+    expect(side).to_contain_text("Loaded Clientes (1 rules).")
     expect(side.locator('[class*="st-key-clean_general_rule_"]').last).to_contain_text(
         "number columns"
     )
