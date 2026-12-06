@@ -188,11 +188,12 @@ A new selector of this kind goes in this table, with what it reaches and why.
 | `[class*="st-key-measure_card_"]` | Measure groups of the inspector | Profile page |
 | `[class*="st-key-viz_range_ends_"]` | "From" / "To" of a range filter, without +/- | Visualization page |
 | `.st-key-clean_side` | Side panel kept in view while the steps scroll (its column and the `stLayoutWrapper` around it), with room on the right for its scrollbar; its `.st-key-headline` cards are compact, with the delta beside the value | Cleaning page |
-| `.st-key-clean_ruleset_menu` | "..." menu of the ruleset (Load, Save as, Download): a popover without its chevron; its body, found by `.st-key-clean_ruleset_upload`, is 320 px wide | Cleaning page |
+| `.st-key-clean_ruleset_box` | Ruleset box (an expander): its header label as a flex row, the name of the ruleset in use (bold) on the left and the "Edited" badge at its end | Cleaning page |
 | `.st-key-clean_rules_edit`, `.st-key-clean_column_rules_edit` | Edit buttons of the general and the column rules, in the accent color | Cleaning page |
-| `[class*="st-key-clean_general_rule_"]` | Card of one general rule: compact, its condition as plain mono text | Cleaning page |
-| `[class*="st-key-clean_column_rule_"]` | Card of one column rule, as a general rule's | Cleaning page |
-| `[class*="st-key-w_clean_step_"]`, `[class*="st-key-w_clean_rule_step_"]` | Expander of a step or rule of the feed: its header label as a flex row, title on the left, ending in what it touches ("· 24 cells", not bold), and tags on the right (from the right: applied or not, who decided) | Cleaning page |
+| `[class*="st-key-clean_general_rule_"]` | Card of one general rule: its sentence (`core/clean/phrasing.py`), compact, muted, with its verb and values (`strong`) in the text color at weight 500; at its right edge, a dot (`::after`): green while the rule is active, yellow when it matches nothing (`clean_general_rule_idle_<i>`), gray when it is turned off (`clean_general_rule_off_<i>`) | Cleaning page |
+| `[class*="st-key-clean_column_rule_"]` | Card of one column rule, as a general rule's (`clean_column_rule_idle_<i>`, `clean_column_rule_off_<i>`) | Cleaning page |
+| `.st-key-clean_rules_empty`, `.st-key-clean_column_rules_empty` | No general / column rules yet: a dashed zone, as the file uploader's | Cleaning page |
+| `[class*="st-key-w_clean_step_"]`, `[class*="st-key-w_clean_rule_step_"]` | Expander of a step or rule of the feed: its header label as a flex row, title on the left (bold; for a rule, its sentence in an `em`, not italic, with the colors of its card), a finding's ending in what it touches ("· 24 cells", not bold; "· ~~30~~ 24 cells", with the 30 struck through, when earlier steps changed the amount), and tags on the right (from the right: what became of it, who decided if anyone did, "2!" when 2 earlier steps changed its result) | Cleaning page |
 | `[class*="st-key-w_clean_action_"]` | Action selector of a step of the feed: compact (30 px high), with Reset beside it, both on the right | Cleaning page |
 
 Renaming one of these keys in a page breaks its style silently: search the stylesheets first.

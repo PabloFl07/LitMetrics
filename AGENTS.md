@@ -71,6 +71,8 @@ src/litmetrics/
                     palettes from the theme, style as JSON. Plain dicts, like charts.py
     skip.py         "Skip columns" selector shared by Profile and Visualization
     file_name.py    "File name" field of a download (extension of the format always added)
+    lists.py        Row of a list the user manages (title, Active badge, caption, buttons):
+                    datasets in memory and of a file (Load), saved rulesets (Cleaning)
     echarts.py      The only module importing streamlit_echarts: ``echarts.show`` draws themed charts
     theme.py        Reads the theme (both modes): CSS variables --lm-* and chart colors
     style.py        Injects the variant stylesheet, and cards (``style.card``)
