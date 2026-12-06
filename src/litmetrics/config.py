@@ -171,8 +171,8 @@ class VisualizeConfig:
 class CleanConfig:
     """Settings of the cleaning engine (``core/clean``)."""
 
-    # Folder of the rulesets the user saves (JSON), next to the built-in "standard" one. The
-    # environment variable ``LITMETRICS_RULESETS`` names another (the acceptance tests use it).
+    # Folder of the rulesets the user saves (JSON), next to the built-in ones ("litmetrics-1"...).
+    # The environment variable ``LITMETRICS_RULESETS`` names another (the acceptance tests use it).
     rulesets_dir: str = os.environ.get("LITMETRICS_RULESETS", "~/.litmetrics/rulesets")
     # States kept in memory per dataset: one per applied operation of the recent runs. They
     # share unchanged columns (copy-on-write), so each costs about the columns it changed.

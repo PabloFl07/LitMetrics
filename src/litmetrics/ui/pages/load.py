@@ -23,9 +23,6 @@ The error is remembered for that upload, so later reruns show it without reading
 again.
 """
 
-from collections.abc import Iterator
-from contextlib import contextmanager
-
 import streamlit as st
 from streamlit.typing import UploadedFile
 
@@ -33,7 +30,7 @@ from litmetrics.config import LoadConfig
 from litmetrics.core.io import formats
 from litmetrics.core.io.base import LoadedDataset, ReadError, Source
 from litmetrics.core.io.library import LibraryEntry
-from litmetrics.ui import cache, reading, state, tables, text
+from litmetrics.ui import cache, lists, reading, state, tables, text
 
 
 def load_page() -> None:
@@ -135,7 +132,7 @@ def _cached_row(entry: LibraryEntry, active: bool) -> None:
         f"{dataset.format} · {dataset.n_rows:,} rows · {dataset.n_cols} columns · "
         f"{text.format_bytes(entry.memory_bytes)} · read at {entry.loaded_at:%H:%M}"
     )
-    with _row(f"cached_{entry.dataset_id}", entry.label, caption, active):
+    with lists.item_row(f"cached_{entry.dataset_id}", entry.label, caption, active):
         st.button(
             "Open",
             icon=":material/open_in_new:",
@@ -152,22 +149,6 @@ def _cached_row(entry: LibraryEntry, active: bool) -> None:
             on_click=_remove_cached,
             args=(entry.dataset_id,),
         )
-
-
-@contextmanager
-def _row(key: str, title: str, caption: str, active: bool) -> Iterator[None]:
-    """Row of a list of datasets: title, Active badge and caption; buttons go inside the block.
-
-    Shared by the datasets of a file and the datasets in memory, so both lists look the same.
-    ``title`` is a name from the user's file, shown as written; ``caption`` is Markdown.
-    """
-    with st.container(horizontal=True, vertical_alignment="center", key=key):
-        with st.container(gap=None):
-            badge = " :green-badge[Active]" if active else ""
-            st.markdown(f"**{text.md(title)}**{badge}")
-            if caption:
-                st.caption(caption)
-        yield
 
 
 def _open_cached(dataset_id: str) -> None:
@@ -258,7 +239,9 @@ def _parts() -> bool:
         st.caption(f"{len(parts.names)} in {text.md(source.name)}. Open one to read it.")
         for i, name in enumerate(parts.names):
             # Positions, not names, in keys: names may hold any character.
-            with _row(f"part_{i}", name, parts.descriptions.get(name, ""), name == active):
+            with lists.item_row(
+                f"part_{i}", name, parts.descriptions.get(name, ""), name == active
+            ):
                 st.button(
                     "Open",
                     icon=":material/open_in_new:",

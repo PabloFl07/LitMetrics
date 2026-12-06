@@ -59,8 +59,8 @@ from litmetrics.core.clean.ruleset import (
     Rule,
     Ruleset,
     Totals,
+    built_in_ruleset,
     shown,
-    standard_ruleset,
 )
 from litmetrics.core.clean.stats import ColumnStats, StatsBook
 
@@ -364,7 +364,7 @@ class Cleaner:
         """Clean the dataset: detect, decide and apply, stage by stage. See ``_run``.
 
         Args:
-            ruleset: Rules and limits; the standard ruleset by default.
+            ruleset: Rules and limits; the built-in "litmetrics-1" by default.
             domain: Domain rules of this dataset, checked in the "domain" stage. Those in
                 ``ruleset.checks_off`` are checked but never applied.
             decisions: The user's decisions: finding key -> action id (``SKIP`` included).
@@ -381,7 +381,7 @@ class Cleaner:
         today: pd.Timestamp | None,
     ) -> CleanRun:
         started = time.perf_counter()
-        ruleset = ruleset or standard_ruleset()
+        ruleset = ruleset or built_in_ruleset()
         decisions = decisions or {}
         ctx = Context(today or pd.Timestamp.today().normalize(), tuple(domain))
         chain = _Chain(self.store, self.dataset_id, self.workers)
@@ -414,7 +414,7 @@ class Cleaner:
         so the run that follows reuses all of it from the store.
         """
         with self._lock:
-            ruleset = ruleset or standard_ruleset()
+            ruleset = ruleset or built_in_ruleset()
             ctx = Context(today or pd.Timestamp.today().normalize())
             chain = _Chain(self.store, self.dataset_id, self.workers)
             _, before = chain.state()

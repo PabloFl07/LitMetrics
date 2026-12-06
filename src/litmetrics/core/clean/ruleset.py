@@ -107,8 +107,14 @@ _COMPARE: Mapping[str, Callable[[Any, Any], bool]] = {
     "<": operator.lt, "<=": operator.le, ">": operator.gt, ">=": operator.ge,
     "==": operator.eq, "!=": operator.ne,
 }  # fmt: skip
-# Name of the ruleset shipped with litmetrics: no user file may take it.
-STANDARD = "standard"
+# Names of the rulesets shipped with litmetrics: "litmetrics-1", "litmetrics-2"... (the file
+# stems in ``_BUILT_IN``). No user file may take one, even of a number not shipped yet.
+_BUILT_IN_NAME = re.compile(r"litmetrics-\d+")
+# The built-in ruleset the engine uses when given none.
+DEFAULT = "litmetrics-1"
+# Name of the ruleset without rules, the one the Cleaning page starts with: no user file may
+# take it (its file stem, "no-ruleset") either.
+EMPTY = "No ruleset"
 # Package folder of the rulesets shipped with litmetrics.
 _BUILT_IN = "litmetrics.core.clean.rulesets"
 # Keys of each part of the file, in the order they are written.
@@ -626,17 +632,25 @@ def file_stem(name: str) -> str:
     "mi-receta". Accents are dropped and anything but letters and digits becomes "-".
 
     Raises:
-        RulesetError: Nothing is left of the name, or it is the built-in ruleset's.
+        RulesetError: Nothing is left of the name, or it is a built-in ruleset's.
     """
-    plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
-    stem = re.sub(r"[^a-z0-9]+", "-", plain.casefold()).strip("-")
+    stem = _stem_of(name)
     if not stem:
         raise RulesetError("Give the ruleset a name with some letters or digits.")
-    if stem == STANDARD:
-        raise RulesetError(
-            f"'{STANDARD}' is the ruleset included in litmetrics: pick another name."
-        )
+    if _reserved(stem):
+        raise RulesetError(f"'{stem}' is a ruleset included in litmetrics: pick another name.")
     return stem
+
+
+def _reserved(stem: str) -> bool:
+    """Whether ``stem`` is the file stem of a built-in ruleset, shipped or to come."""
+    return stem == _stem_of(EMPTY) or _BUILT_IN_NAME.fullmatch(stem) is not None
+
+
+def _stem_of(name: str) -> str:
+    """``name`` as a file stem, without the check of reserved names (``file_stem``)."""
+    plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
+    return re.sub(r"[^a-z0-9]+", "-", plain.casefold()).strip("-")
 
 
 def ruleset_path(folder: Path, name: str) -> Path:
@@ -649,10 +663,8 @@ def ruleset_path(folder: Path, name: str) -> Path:
 
 
 def save_ruleset(ruleset: Ruleset, folder: Path, *, overwrite: bool = False) -> Path:
-    """Write ``ruleset`` to ``folder`` (created if needed) and return its path.
-
-    The file is written to a temporary file in the same folder and then renamed, so a failure
-    never leaves half a ruleset where a good one was.
+    """Write ``ruleset`` to ``folder`` (created if needed), as ``ruleset_path`` names it, and
+    return its path.
 
     Raises:
         RulesetError: As ``file_stem``; also when the file cannot be written.
@@ -661,6 +673,29 @@ def save_ruleset(ruleset: Ruleset, folder: Path, *, overwrite: bool = False) -> 
     path = ruleset_path(folder, ruleset.name)
     if path.exists() and not overwrite:
         raise FileExistsError(path)
+    _write(ruleset, path)
+    return path
+
+
+def update_ruleset(ruleset: Ruleset, path: Path) -> None:
+    """Write ``ruleset`` over the saved file ``path`` (a value of ``user_rulesets``), whatever
+    its name: the file of the ruleset in use keeps its own, even one put there by hand.
+
+    Raises:
+        RulesetError: The file cannot be written.
+    """
+    _write(ruleset, path)
+
+
+def _write(ruleset: Ruleset, path: Path) -> None:
+    """Write ``ruleset`` to ``path`` (its folder created if needed) through a temporary file
+    in the same folder, renamed at the end: a failure never leaves half a ruleset where a good
+    one was.
+
+    Raises:
+        RulesetError: The file cannot be written.
+    """
+    folder = path.parent
     try:
         folder.mkdir(parents=True, exist_ok=True)
         handle, temporary = tempfile.mkstemp(dir=folder, prefix=f".{path.stem}-", suffix=".tmp")
@@ -673,7 +708,6 @@ def save_ruleset(ruleset: Ruleset, folder: Path, *, overwrite: bool = False) -> 
             Path(temporary).unlink(missing_ok=True)
     except OSError as error:
         raise RulesetError(f"{path}: cannot be written ({error.strerror}).") from error
-    return path
 
 
 # Files
@@ -692,20 +726,61 @@ def load_ruleset(path: Path) -> Ruleset:
     return parse_ruleset(text, path.name)
 
 
-def standard_ruleset() -> Ruleset:
-    """The ruleset shipped with litmetrics (``rulesets/standard.json``).
+def built_in_rulesets() -> tuple[str, ...]:
+    """Names of the rulesets shipped with litmetrics, by number: ("litmetrics-1", ...)."""
+    stems = (
+        Path(entry.name).stem
+        for entry in resources.files(_BUILT_IN).iterdir()
+        if entry.name.endswith(".json")
+    )
+    names = [stem for stem in stems if _BUILT_IN_NAME.fullmatch(stem)]
+    return tuple(sorted(names, key=lambda name: int(name.rpartition("-")[2])))
 
-    No rule names a column. What it does not decide is decided by each detector's default
-    (``detectors.py``): fix what is certainly wrong (spaces, "n/a" as text, duplicate
-    rows), never outliers or dates out of range, and never fill or drop missing values. Its
-    limits let rules and defaults drop at most 10 % of the rows and change 30 % of the cells.
+
+def built_in_ruleset(name: str = DEFAULT) -> Ruleset:
+    """The ruleset shipped with litmetrics called ``name`` (``rulesets/<name>.json``).
+
+    "litmetrics-1", the default, names no column. What it does not decide is decided by each
+    detector's default (``detectors.py``): fix what is certainly wrong (spaces, "n/a" as
+    text, duplicate rows), never outliers or dates out of range, and never fill or drop
+    missing values. Its limits let rules and defaults drop at most 10 % of the rows and
+    change 30 % of the cells.
+
+    Raises:
+        RulesetError: No built-in ruleset is called ``name``.
     """
-    text = resources.files(_BUILT_IN).joinpath(f"{STANDARD}.json").read_text("utf-8")
-    return parse_ruleset(text, f"{STANDARD}.json")
+    if name not in built_in_rulesets():
+        raise RulesetError(f"'{name}' is not a ruleset included in litmetrics.")
+    text = resources.files(_BUILT_IN).joinpath(f"{name}.json").read_text("utf-8")
+    return parse_ruleset(text, f"{name}.json")
+
+
+def empty_ruleset() -> Ruleset:
+    """The ruleset without rules: no general rules, no column rules and no limits. Every
+    finding takes its detector's default."""
+    return Ruleset(EMPTY, description="No rules: every finding takes its default.")
+
+
+def delete_ruleset(folder: Path, stem: str) -> None:
+    """Delete the saved ruleset ``<stem>.json`` of ``folder`` (a key of ``user_rulesets``).
+    Already gone (deleted from another tab) is not an error.
+
+    Raises:
+        RulesetError: ``stem`` is a built-in ruleset's or not a file stem (a path), or the
+            file cannot be deleted.
+    """
+    # Any stem a file in the folder may have ("My-ruleset", put there by hand), but no path.
+    if not stem or Path(stem).name != stem or stem.startswith(".") or _reserved(_stem_of(stem)):
+        raise RulesetError(f"'{stem}' is not a saved ruleset.")
+    path = folder / f"{stem}.json"
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as error:
+        raise RulesetError(f"{path}: cannot be deleted ({error.strerror}).") from error
 
 
 def user_rulesets(folder: Path) -> dict[str, Path]:
     """Ruleset files in ``folder`` (``CleanConfig.rulesets_dir``) by file stem; {} if none."""
     if not folder.is_dir():
         return {}
-    return {p.stem: p for p in sorted(folder.glob("*.json")) if p.stem != STANDARD}
+    return {p.stem: p for p in sorted(folder.glob("*.json")) if not _reserved(p.stem)}

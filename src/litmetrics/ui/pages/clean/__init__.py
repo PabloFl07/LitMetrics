@@ -8,7 +8,8 @@ in the stylesheets): before and after numbers, the actions on the clean dataset,
 and the column rules.
 
 The rules of the page are always a ruleset being edited (``state.get_clean_draft``): taken from
-the chosen one (the built-in "standard", a saved file or an uploaded one), changed in the app
+the chosen one ("No ruleset", without rules, which the page starts with; a built-in one,
+"litmetrics-1"...; a saved file or an uploaded one), changed in the app
 and saved, downloaded or loaded as one JSON file (``core/clean/ruleset.py``). The chosen
 ruleset is not changed until it is saved.
 

@@ -50,8 +50,16 @@ State kept per browser session:
     clean_draft  The ruleset being edited (``Ruleset``): taken from the chosen one, changed by
                 the rules editor, used by every run. The chosen ruleset is not changed until it
                 is saved. Kept when the dataset changes.
-    clean_draft_source  Selector id of the ruleset ``clean_draft`` was taken from: when the
-                selection differs, the page takes the chosen ruleset again.
+    clean_chosen  Id of the ruleset chosen in the Cleaning panel: "none" (the default, no
+                rules), "builtin:<name>", "file:<stem>" or "session:<stem>". Kept when the
+                dataset changes.
+    clean_box_open  Whether the ruleset box of the Cleaning panel is open: its header changes
+                with the ruleset in use, which makes Streamlit draw a new, closed expander.
+    clean_draft_source  Id of the ruleset ``clean_draft`` was taken from: when the
+                choice differs, the page takes the chosen ruleset again.
+    clean_draft_columns  Whether ``clean_draft`` was taken with the column rules of its
+                ruleset (the "Use its column rules" option): when the option differs, the
+                page loads them or takes them out.
     clean_rules_off  General rules of ``clean_draft`` turned off in Steps, by their sentence
                 (``Rule.text``). Apart from the ruleset: turning one off does not edit it and
                 is not saved with it. Cleared when another ruleset is chosen, kept when the
@@ -100,6 +108,9 @@ _CLEAN_DOMAIN_FOR = "clean_domain_for"
 _CLEAN_LEFT_OUT = "clean_left_out"
 _CLEAN_DRAFT = "clean_draft"
 _CLEAN_DRAFT_SOURCE = "clean_draft_source"
+_CLEAN_CHOSEN = "clean_chosen"
+_CLEAN_BOX_OPEN = "clean_box_open"
+_CLEAN_DRAFT_COLUMNS = "clean_draft_columns"
 _CLEAN_RULES_OFF = "clean_rules_off"
 _CLEAN_CHECKS_OFF = "clean_checks_off"
 _CLEAN_MESSAGES = "clean_messages"
@@ -160,6 +171,9 @@ def _defaults() -> dict[str, Any]:
         _CLEAN_LEFT_OUT: (),
         _CLEAN_DRAFT: None,
         _CLEAN_DRAFT_SOURCE: None,
+        _CLEAN_CHOSEN: "none",
+        _CLEAN_BOX_OPEN: False,
+        _CLEAN_DRAFT_COLUMNS: True,
         _CLEAN_RULES_OFF: frozenset(),
         _CLEAN_CHECKS_OFF: frozenset(),
         _CLEAN_MESSAGES: (),
@@ -638,9 +652,34 @@ def add_clean_ruleset(name: str, text: str) -> None:
     st.session_state[_CLEAN_RULESETS] = {**st.session_state[_CLEAN_RULESETS], name: text}
 
 
+def remove_clean_ruleset(name: str) -> None:
+    """Forget the uploaded ruleset ``name``; nothing if it is not there."""
+    rulesets = dict(st.session_state[_CLEAN_RULESETS])
+    rulesets.pop(name, None)
+    st.session_state[_CLEAN_RULESETS] = rulesets
+
+
 def get_clean_draft() -> Ruleset | None:
     """The ruleset being edited, or None before the Cleaning page took one."""
     return st.session_state[_CLEAN_DRAFT]
+
+
+def get_clean_chosen() -> str:
+    """Id of the ruleset chosen in the Cleaning panel ("none", "file:<stem>"...)."""
+    return st.session_state[_CLEAN_CHOSEN]
+
+
+def set_clean_chosen(chosen: str) -> None:
+    st.session_state[_CLEAN_CHOSEN] = chosen
+
+
+def clean_box_open() -> bool:
+    """Whether the ruleset box of the Cleaning panel is open."""
+    return st.session_state[_CLEAN_BOX_OPEN]
+
+
+def set_clean_box_open(open_: bool) -> None:
+    st.session_state[_CLEAN_BOX_OPEN] = open_
 
 
 def clean_draft_source() -> str | None:
@@ -656,6 +695,15 @@ def set_clean_draft(ruleset: Ruleset, source: str | None = None) -> None:
     st.session_state[_CLEAN_RULES_OFF] &= {rule.text for rule in ruleset.rules}
     if source is not None:
         st.session_state[_CLEAN_DRAFT_SOURCE] = source
+
+
+def clean_draft_columns() -> bool:
+    """Whether the draft was taken with the column rules of its ruleset."""
+    return st.session_state[_CLEAN_DRAFT_COLUMNS]
+
+
+def set_clean_draft_columns(columns: bool) -> None:
+    st.session_state[_CLEAN_DRAFT_COLUMNS] = columns
 
 
 def get_clean_rules_off() -> frozenset[str]:

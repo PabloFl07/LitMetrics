@@ -65,10 +65,23 @@
   padding-bottom: 0;
 }
 
-/* Ruleset of the Cleaning panel: the "..." menu without the chevron of a popover, Edit
- * links in the accent color, and compact rule cards (general and column rules). */
-.st-key-clean_ruleset_menu [data-testid="stPopoverButton"] > div > div:last-child:not(:first-child) {
-  display: none;
+/* Ruleset of the Cleaning panel: the header of its box (an expander) as a row, the name of
+ * the ruleset in use on the left and "Edited" at its end; Edit links in the accent color, and
+ * compact rule cards (general and column rules). */
+.st-key-clean_ruleset_box summary > span,
+.st-key-clean_ruleset_box summary > span > div,
+.st-key-clean_ruleset_box summary [data-testid="stMarkdownContainer"] {
+  flex: 1;
+}
+
+.st-key-clean_ruleset_box summary p {
+  display: flex;
+  align-items: center;
+  column-gap: 4px;
+}
+
+.st-key-clean_ruleset_box summary p > strong {
+  margin-right: auto;
 }
 
 .st-key-clean_rules_edit button,
@@ -191,6 +204,3 @@
 
 /* The body of the "..." menu (found by the uploader it holds, its key does not reach the
  * body): as wide as the panel, not the 708 px a stretching uploader asks for. */
-[data-testid="stPopoverBody"]:has(.st-key-clean_ruleset_upload) {
-  width: 320px;
-}
