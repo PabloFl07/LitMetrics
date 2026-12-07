@@ -78,9 +78,11 @@ def test_variant_defines_every_color(path, mode):
 @pytest.mark.parametrize("path", NEW_THEMES, ids=lambda p: p.stem)
 @pytest.mark.parametrize("mode", theme.MODES)
 def test_variant_meets_wcag_aa(path, mode):
-    """Text, links, buttons, focus ring and badges meet WCAG AA on their backgrounds.
+    """Text, links, buttons, focus ring, badges and the text of Compare's sides meet WCAG AA
+    on their backgrounds.
 
-    Case: a color edit makes muted text or a badge unreadable in one mode.
+    Case: a color edit makes muted text or a badge unreadable in one mode, or the yellow of B
+    is too light to read as text.
     Affects: ui/theme.py (palette, tokens), ui/themes/theme_<n>.toml
     How: computes the contrast of each pair against its threshold (4.5 text, 3.0 graphics).
     """
@@ -91,6 +93,8 @@ def test_variant_meets_wcag_aa(path, mode):
         assert _contrast(p.text, surface) >= AA_TEXT
         assert _contrast(tokens["text-muted"], surface) >= AA_TEXT
         assert _contrast(p.link, surface) >= AA_TEXT
+        for side in theme.side_text(p, mode):
+            assert _contrast(side, surface) >= AA_TEXT, side
     # Streamlit writes primary buttons in white.
     assert _contrast("#FFFFFF", p.primary) >= AA_TEXT
     assert _contrast(p.primary, p.background) >= AA_GRAPHIC

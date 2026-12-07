@@ -92,3 +92,24 @@ def test_no_variant_uses_the_header_blur():
     """
     for path in style.stylesheet(0).parent.glob("styles*.css"):
         assert "backdrop-filter" not in path.read_text(encoding="utf-8"), path.name
+
+
+def _keys(text: str) -> set[str]:
+    """Element keys a stylesheet targets (``.st-key-x``, ``[class*="st-key-x_"]``)."""
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return set(re.findall(r"st-key-([A-Za-z0-9_]+)", text))
+
+
+@pytest.mark.parametrize("number", StyleConfig.standalone_variants)
+def test_standalone_variants_style_every_key_of_the_base(number):
+    """A variant that does not load ``styles_base.css`` targets every element the base does.
+
+    Case: a rule added to the base only (the invisible buttons over the rows of Compare, the
+    label of its swap button) is missing from a standalone variant, where those buttons and
+    labels show up on screen and stop working as intended.
+    Affects: ui/styles/styles_base.css, ui/styles/styles_<n>.css of standalone variants
+    How: compares the ``st-key-`` selectors of the base and of each standalone stylesheet.
+    """
+    base = _keys(style.stylesheets(SHARED[0])[0].read_text(encoding="utf-8"))
+    own = _keys(style.stylesheet(number).read_text(encoding="utf-8"))
+    assert base <= own, sorted(base - own)

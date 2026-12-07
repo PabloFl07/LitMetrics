@@ -13,7 +13,7 @@ import pyarrow as pa
 
 from fixtures import files
 from litmetrics.core.schema import ColumnSchema, Schema, SemanticType
-from litmetrics.ui.charts import ChartColors
+from litmetrics.ui.charts import ChartColors, CompareColors
 
 # ---------------------------------------------------------------------------------------------
 # CSV files
@@ -340,6 +340,52 @@ def survey_frame() -> pd.DataFrame:
 
 
 # ---------------------------------------------------------------------------------------------
+# Compare: pairs of datasets
+
+
+def original_frame(n: int = 200) -> pd.DataFrame:
+    """``n`` rows of orders as exported, before cleaning: the reference side of a pair.
+
+    - ``order_id``: 0..n-1, an identifier; ``price``: floats, every 10th missing.
+    - ``city``: three categories; ``paid``: yes / no text (boolean); ``placed``: daily dates.
+    - ``notes``: free text, dropped by the cleaning.
+    - The last 10 rows repeat the first 10 (exact duplicates).
+    """
+    rng = np.random.default_rng(3)
+    base = n - 10
+    df = pd.DataFrame(
+        {
+            "order_id": range(base),
+            "price": np.where(np.arange(base) % 10 == 0, np.nan, rng.normal(40, 8, base).round(2)),
+            "city": rng.choice(["Lugo", "Vigo", "Ourense"], base),
+            "paid": rng.choice(["yes", "no"], base),
+            "placed": pd.date_range("2025-01-01", periods=base, freq="D").astype(str),
+            "notes": [f"order note {i}" for i in range(base)],
+        }
+    )
+    return pd.concat([df, df.head(10)], ignore_index=True)
+
+
+def clean_frame() -> pd.DataFrame:
+    """``original_frame`` after a typical cleaning, the side compared with it.
+
+    Duplicates dropped (10 rows fewer), missing prices filled with the median, ``notes``
+    dropped and ``paid`` written as 1 / 0 (a boolean that becomes a number). The rest of the
+    values are the same, so every common column but ``price`` should come out "Same".
+    """
+    df = original_frame().drop_duplicates().drop(columns="notes")
+    return df.assign(
+        price=df["price"].fillna(df["price"].median()),
+        paid=(df["paid"] == "yes").astype(int),
+    )
+
+
+# The pair as the files a user loads one after the other: the original, then the clean one.
+ORIGINAL_CSV = files.csv(original_frame())
+CLEAN_CSV = files.csv(clean_frame())
+
+
+# ---------------------------------------------------------------------------------------------
 # Charts
 
 # Any valid colors: chart builders only place the colors they are given; the theme chooses them.
@@ -403,3 +449,9 @@ def chart_frame(n: int = 3_000) -> pd.DataFrame:
 def chart_csv() -> bytes:
     """``chart_frame`` as the CSV file a user uploads."""
     return chart_frame().to_csv(index=False).encode()
+
+
+# Any valid colors for the two sides of Compare: builders only place them.
+COMPARE_COLORS = CompareColors(
+    a="#2E5FD3", b="#D97706", a_text="#2250BE", b_text="#B26205", gap="#111827", neutral="#9CA3AF"
+)

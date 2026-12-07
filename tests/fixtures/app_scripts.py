@@ -50,19 +50,34 @@ def run_app() -> None:
         cache.load_dataset = read
 
 
-def run_page(module: str, func: str, with_dataset: bool) -> None:
+def run_page(module: str, func: str, with_dataset: bool, other_in_memory: bool = False) -> None:
     """Draw page ``func`` of ``litmetrics.ui.pages.<module>``, with ``QUALITY_CSV`` already
-    loaded as the active dataset when ``with_dataset``."""
+    loaded as the active dataset when ``with_dataset``.
+
+    The first run empties the datasets in memory (shared by the whole process), so pages that
+    list them (Home, Compare) do not see the files of other tests. With ``other_in_memory``,
+    ``CSV_A`` is then read into memory, as a second dataset the active one can be compared with.
+    """
     import importlib
 
-    from fixtures.samples import QUALITY_CSV
+    import streamlit as st
+
+    from fixtures.samples import CSV_A, QUALITY_CSV
     from litmetrics.core.io.base import Source, compute_dataset_id
     from litmetrics.core.io.csv_loader import CsvLoader
     from litmetrics.core.io.sniffing import detect_options
     from litmetrics.core.schema import prepare_dataset
-    from litmetrics.ui import state
+    from litmetrics.ui import cache, state
 
     state.init_state()
+    if "started" not in st.session_state:
+        st.session_state["started"] = True
+        cache.clear_all()
+        if other_in_memory:
+            options = detect_options(CSV_A)
+            cache.load_dataset(
+                compute_dataset_id(CSV_A, options), Source(CSV_A, "a.csv", "a"), options
+            )
     if with_dataset and state.get_dataset() is None:
         options = detect_options(QUALITY_CSV)
         dataset, schema = prepare_dataset(
@@ -176,6 +191,51 @@ def run_clean() -> None:
         state.set_dataset(LoadedDataset(frame, "customers.csv", "CSV"), "customers", "customers")
         state.set_schema(infer_schema(frame))
     importlib.import_module("litmetrics.ui.pages.clean").clean_page()
+
+
+def run_compare(choose: bool = True) -> None:
+    """Draw the Compare page after loading ``ORIGINAL_CSV``, ``CSV_A`` and then ``CLEAN_CSV``.
+
+    The first run empties the datasets in memory (shared by the whole process) and reads the
+    three files as the Load page does, so the clean one is the active dataset (A) and the other
+    two can be chosen as B. With ``choose``, the original is chosen as B.
+    ``session_state["ids"]`` maps each file name to its dataset id. Setting
+    ``session_state["activate"]`` to a file name makes it the active dataset on the next run,
+    as the sidebar switcher does, and ``session_state["forget"]`` drops that file from memory,
+    as when it is pushed out by newer ones.
+    """
+    import streamlit as st
+
+    from fixtures.samples import CLEAN_CSV, CSV_A, ORIGINAL_CSV
+    from litmetrics.core.io.base import Source, compute_dataset_id
+    from litmetrics.core.io.sniffing import detect_options
+    from litmetrics.ui import cache, state
+    from litmetrics.ui.pages.compare import compare_page
+
+    state.init_state()
+    if "started" not in st.session_state:
+        st.session_state["started"] = True
+        cache.clear_all()
+        ids = {}
+        for name, data in (
+            ("original.csv", ORIGINAL_CSV),
+            ("a.csv", CSV_A),
+            ("clean.csv", CLEAN_CSV),
+        ):
+            options = detect_options(data)
+            ids[name] = compute_dataset_id(data, options)
+            dataset, schema = cache.load_dataset(ids[name], Source(data, name, name), options)
+        st.session_state["ids"] = ids
+        state.set_dataset(dataset, ids["clean.csv"], "clean.csv")
+        state.set_schema(schema)
+        if choose:
+            state.set_compare_with(ids["original.csv"])
+    if (name := st.session_state.pop("activate", None)) is not None:
+        entry = cache.cached_dataset(st.session_state["ids"][name])
+        state.switch_dataset(entry.dataset, entry.dataset_id, entry.schema)
+    if (name := st.session_state.pop("forget", None)) is not None:
+        cache.forget_dataset(st.session_state["ids"][name])
+    compare_page()
 
 
 # ---------------------------------------------------------------------------------------------

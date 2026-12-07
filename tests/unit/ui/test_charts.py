@@ -10,6 +10,7 @@ import json
 import numpy as np
 import pandas as pd
 from fixtures.samples import CHART_COLORS as COLORS
+from fixtures.samples import COMPARE_COLORS
 
 from litmetrics.ui import charts
 
@@ -230,3 +231,62 @@ def test_mix_and_alpha():
     assert charts.mix("#000000", "#FFFFFF", 0.5) == "#808080"
     assert charts.mix("#4F46E5", "#FFFFFF", 0) == "#4F46E5"
     assert charts.with_alpha("#FF0000", 0.5) == "rgba(255, 0, 0, 0.5)"
+
+
+# Compare
+
+
+def test_compare_histogram_draws_b_over_a_in_percent():
+    """A and B share each bar slot, B as an outline over A, with heights in %.
+
+    Case: the two series side by side (bars half as wide, bins no longer line up with the
+    axis), or shares sent as fractions while the axis says %.
+    Affects: ui/charts.py (compare_histogram_options)
+    How: two bins per side; checks the gap between series, the fill of B and the data.
+    """
+    option = charts.compare_histogram_options(
+        ["0 to 1", "1 to 2"], [0.25, 0.75], [0.5, 0.5], COMPARE_COLORS
+    )
+    a, b = option["series"]
+    assert (a["name"], b["name"]) == ("A", "B")
+    assert a["data"] == [25.0, 75.0] and b["data"] == [50.0, 50.0]
+    assert b["barGap"] == "-100%"
+    assert b["itemStyle"]["color"] == "transparent"
+    assert b["itemStyle"]["borderColor"] == COMPARE_COLORS.b
+    json.dumps(option, default=lambda o: o.code)
+
+
+def test_compare_cdf_marks_the_largest_gap_only_when_there_is_one():
+    """The KS line is drawn at the value of the gap, and left out when a side is empty.
+
+    Case: a NaN position (one side without values) sent as the line: invalid JSON, blank chart.
+    Affects: ui/charts.py (compare_cdf_options)
+    How: builds the option with a gap at 2.0 and with none.
+    """
+    x, a, b = [1.0, 2.0, 3.0], [0.2, 0.6, 1.0], [0.1, 0.2, 1.0]
+    option = charts.compare_cdf_options(x, a, b, 2.0, "Largest gap 40.0% at 2", COMPARE_COLORS)
+    line = option["series"][0]["markLine"]["data"][0]
+    assert line["xAxis"] == 2.0
+    assert line["label"]["formatter"] == "Largest gap 40.0% at 2"
+    assert option["series"][1]["lineStyle"]["type"] == "dashed"
+    no_gap = charts.compare_cdf_options(x, a, b, None, "", COMPARE_COLORS)
+    assert "markLine" not in no_gap["series"][0]
+    json.dumps(option, default=lambda o: o.code)
+
+
+def test_compare_quantiles_labels_point_away_from_each_other():
+    """The label of each dot goes on the outer side of its pair, so A and B never overlap.
+
+    Case: labels on fixed sides: where B is lower than A, both labels land between the dots.
+    Affects: ui/charts.py (compare_quantiles_options)
+    How: p5 rises in B, p95 falls; checks the side of each label.
+    """
+    option = charts.compare_quantiles_options(
+        ["p5", "p95"], [10.0, 90.0], [20.0, 80.0], ["10", "90"], ["20", "80"], COMPARE_COLORS
+    )
+    a, b = (s for s in option["series"] if s["type"] == "scatter")
+    assert [d["label"]["position"] for d in a["data"]] == ["left", "right"]
+    assert [d["label"]["position"] for d in b["data"]] == ["right", "left"]
+    links = [s for s in option["series"] if s["type"] == "line"]
+    assert [link["data"] for link in links] == [[[10.0, 0], [20.0, 0]], [[90.0, 1], [80.0, 1]]]
+    json.dumps(option, default=lambda o: o.code)

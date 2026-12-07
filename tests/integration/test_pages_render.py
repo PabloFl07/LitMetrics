@@ -21,6 +21,7 @@ PAGES = [
     ("profile", "profile_page"),
     ("clean", "clean_page"),
     ("visualize", "visualize_page"),
+    ("compare", "compare_page"),
 ]
 PROFILE_TABS = [
     ":material/warning: Issues",
