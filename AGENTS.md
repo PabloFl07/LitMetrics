@@ -5,7 +5,8 @@ Flow of the user: Load → Profile → Visualization.
 
 Status: Home, Load (CSV, SQLite, Excel, Parquet, Feather), Profile, Visualization (a chart
 builder: 7 kinds, row filters, style, save / load as JSON) and Export (CSV, Parquet, Feather,
-from the sidebar) work.
+from the sidebar) work. Compare (branch `feature/compare`, design and guide in `drafts/`):
+pair A / B with swap, summary cards, columns panel (List / Matrix) and the detail of a column.
 
 ## Commands
 
@@ -48,6 +49,8 @@ src/litmetrics/
     schema.py       Semantic type of each column, and conversion to its dtype at load time
     profile.py      Base pass (missing, distinct, duplicates), correlation, issues and
                     ISSUE_INFO (title, severity, why, action of each kind of issue)
+    compare.py      Two datasets compared: common columns, one distance from 0 to 1 per common
+                    column (KS, TVD, shared values) with a verdict, and the detail of one column
     report.py       Data quality report as Markdown (Issues tab, "Download report"), rendered
                     with Jinja2 from templates/issues_report.md.j2 and results already computed
     columns.py      Column table of Profile: overview, per-type tables, one column (inspector)
@@ -82,9 +85,10 @@ src/litmetrics/
       styles_base.css Rules shared by style variants 0-3, loaded before the variant's own
       styles_clean.css Rules of the Cleaning page, loaded by every variant (4 too)
       styles.css      CSS of style variant 0; styles_<n>.css of variant n
-    pages/          One module per page; a large page is a package (profile/: page.py, columns_tab.py,
-                    shared.py; clean/: page.py, ruleset_panel.py, rules_editor.py,
-                    column_rules.py) whose __init__ exports the entry point
+    pages/          One module per page; a large page is a package whose __init__ exports the
+                    entry point (profile/: page, columns_tab, shared; clean/: page,
+                    ruleset_panel, rules_editor, column_rules; compare/: page, panel, detail,
+                    shared)
 tests/            Levels and rules in "Tests" below
   conftest.py       Shared fixtures; marks each test with the level of its folder
   fixtures/         Test subjects: samples.py (named data), files.py (file bytes per format),

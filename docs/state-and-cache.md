@@ -91,6 +91,13 @@ offer, `VisualizeConfig.cache_max_hints`) depends on the set of columns, so it t
 whole dataset and the frozen `DataSpec`, filters included (R-V8): a chart only reads its own
 columns, so skipping others does not throw its entries away.
 
+Compare reuses `base_profile` of each whole dataset for its summary cards (the entries of
+Profile with no column skipped: Compare ignores skipped columns) and adds
+`compare_columns(id_a, id_b, _df_a, _df_b, schema_a, schema_b, names)` (`CompareConfig.cache_max_pairs`): measures of single columns, so it takes the ids of the whole
+datasets. The order of the ids is part of the key (A is the reference): a swap is another entry.
+The detail of one column is `compare_column(id_a, id_b, _df_a, _df_b, name, kind)`
+(`CompareConfig.cache_max_columns`), computed when the column is opened.
+
 Conventions (details in `docs/data-loading.md` → *Caching*):
 
 - `dataset_id` comes first and is the real key. The data goes as `_df` / `_source` / `_unparsed`
@@ -151,6 +158,11 @@ rerun from `app.py` and fills only the missing keys.
 | `chart_filters` | Ids of the row filter cards of Visualization, in order; each names the widgets `w_viz_filter_<id>_column` / `_value`. Cleared with the dataset | `()` |
 | `dataset_switcher` | Sidebar selector of datasets | Set to `dataset_id` before each draw |
 | `part_switcher` | Sidebar selector of tables | Set to the active part before each draw |
+| `compare_with` | Id of the dataset in memory Compare compares the active one with (B). Kept when the active dataset changes | `None` |
+| `compare_swapped` | Compare takes B as the reference. Back to `False` when A or B changes (`_reset_dependent_state`, `set_compare_with`) | `False` |
+| `compare_with_selector` | Compare's selector of B | Set to `compare_with` before each draw |
+| `w_compare_column` | Column open in the detail of Compare. A `w_` key: cleared with the dataset; a column that is not common to the pair falls back to the most changed one | `None` |
+| `w_compare_view`, `w_compare_filter`, `w_compare_chart` | Compare's panel view (List / Matrix), its filter (all / changed / same) and the chart of the detail, remembered with `kept_widget` (the chart stays when another column is opened) | `List`, `all`, `Distribution` |
 
 ### Changing the active dataset
 
