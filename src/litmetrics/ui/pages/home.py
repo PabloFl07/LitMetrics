@@ -4,8 +4,8 @@ Sections from top to bottom:
 - The active dataset: its name, size and format, with links to Profiling, Cleaning,
   Visualization and Load. With no dataset, a prompt to load one and the formats that can be
   read.
-- The four steps of the flow (Load -> Profiling -> Cleaning -> Visualization), each in a card
-  with what it does, whether it is ready and a link to its page.
+- The steps of the flow (Load -> Profiling -> Cleaning -> Visualization -> Compare), each in a
+  card with what it does, whether it is ready and a link to its page.
 
 Nothing here touches the rows: every number comes from the shape of the DataFrame and the
 dataset library, so the page is instant on any dataset.
@@ -34,9 +34,9 @@ class _Step:
         summary: What the user does there, in one sentence.
         status: Badge text: "Ready" or "Coming soon".
         url_path: ``url_path`` of its page in ``app.build_pages``.
-        needs_dataset: Whether its page only works on an active dataset. Without one, the card
-            shows the step as locked and its link is disabled (the top navigation still opens
-            the page, which says what is missing).
+        needs_datasets: Datasets its page needs in memory, the active one included (0, 1 or
+            2). With fewer, the card shows the step as locked and its link is disabled (the
+            top navigation still opens the page, which says what is missing).
     """
 
     title: str
@@ -44,7 +44,7 @@ class _Step:
     summary: str
     status: _Status
     url_path: str
-    needs_dataset: bool
+    needs_datasets: int
 
 
 _STEPS = (
@@ -54,7 +54,7 @@ _STEPS = (
         "Upload a file. Its separator, encoding, header and types are detected for you.",
         "Ready",
         "load",
-        needs_dataset=False,
+        needs_datasets=0,
     ),
     _Step(
         "Profiling",
@@ -62,7 +62,7 @@ _STEPS = (
         "Check quality before analysing: missing values, duplicates, outliers, correlation.",
         "Ready",
         "profile",
-        needs_dataset=True,
+        needs_datasets=1,
     ),
     _Step(
         "Cleaning",
@@ -70,7 +70,7 @@ _STEPS = (
         "Fix what is wrong: decide each finding yourself or with rules you can save and reuse.",
         "Ready",
         "clean",
-        needs_dataset=True,
+        needs_datasets=1,
     ),
     _Step(
         "Visualization",
@@ -78,14 +78,25 @@ _STEPS = (
         "Build a chart: pick its kind, columns, rows and look, and save it as JSON.",
         "Ready",
         "visualize",
-        needs_dataset=True,
+        needs_datasets=1,
+    ),
+    _Step(
+        "Compare",
+        "compare_arrows",
+        "Compare the dataset with another one: which columns it keeps and how each one changed.",
+        "Ready",
+        "compare",
+        needs_datasets=2,
     ),
 )
 
 # Badge color of each step status (Streamlit badge colors).
 _STATUS_COLOR: dict[_Status, str] = {"Ready": "green", "Coming soon": "orange"}
-# Badge shown instead of "Ready" on a step that needs a dataset while none is active.
-_LOCKED_STATUS = "Needs a dataset"
+# Badge and link help of a step locked for lack of datasets, by the datasets it needs.
+_LOCKED: dict[int, tuple[str, str]] = {
+    1: ("Needs a dataset", "Load a file first."),
+    2: ("Needs two datasets", "Load a second file first."),
+}
 
 
 def home_page() -> None:
@@ -96,7 +107,9 @@ def home_page() -> None:
         _start(pages)
     else:
         _active(dataset, pages)
-    _steps(pages, has_dataset=dataset is not None)
+    # The active dataset, and the others in memory it can be compared with.
+    others = sum(e.dataset_id != state.get_dataset_id() for e in cache.cached_datasets())
+    _steps(pages, datasets=0 if dataset is None else 1 + others)
 
 
 def _pages() -> dict[str, st.Page]:
@@ -146,19 +159,21 @@ def _active(dataset: LoadedDataset, pages: dict[str, st.Page]) -> None:
         load.page_link(pages["load"], label="Load another file", icon=":material/upload_file:")
 
 
-def _steps(pages: dict[str, st.Page], *, has_dataset: bool) -> None:
+def _steps(pages: dict[str, st.Page], *, datasets: int) -> None:
     """The steps of the flow, one card each, in order.
 
-    Without ``has_dataset``, steps that need one are locked: their link is disabled and a
-    "Ready" badge becomes "Needs a dataset".
+    ``datasets`` is how many the steps can use: 0 without an active dataset, else 1 plus the
+    others in memory. Steps that need more are locked: their link is disabled and a "Ready"
+    badge says what they need ("Needs a dataset").
     """
     st.subheader("How it works", anchor=False)
     for number, (where, step) in enumerate(zip(st.columns(len(_STEPS)), _STEPS, strict=True), 1):
         with where, style.card(f"home_step_{step.url_path}"):
             st.markdown(f"#### :material/{step.icon}: {number}. {step.title}")
-            locked = step.needs_dataset and not has_dataset
+            locked = datasets < step.needs_datasets
+            status, hint = _LOCKED.get(step.needs_datasets, ("", ""))
             if locked and step.status == "Ready":
-                st.badge(_LOCKED_STATUS, color="gray", icon=":material/lock:")
+                st.badge(status, color="gray", icon=":material/lock:")
             else:
                 st.badge(step.status, color=_STATUS_COLOR[step.status])
             st.markdown(step.summary)
@@ -167,5 +182,5 @@ def _steps(pages: dict[str, st.Page], *, has_dataset: bool) -> None:
                 label=f"Open {step.title}",
                 icon=":material/lock:" if locked else None,
                 disabled=locked,
-                help="Load a file first." if locked else None,
+                help=hint if locked else None,
             )

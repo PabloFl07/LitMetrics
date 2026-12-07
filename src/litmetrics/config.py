@@ -183,3 +183,32 @@ class CleanConfig:
     # Cleaning reports kept in the history (Cleaning page, Report tab). A new one pushes the
     # oldest out.
     max_reports: int = 5
+
+
+@dataclass(frozen=True)
+class CompareConfig:
+    """Settings of the Compare page (``core/compare.py``).
+
+    The thresholds of the verdict are a first proposal, to tune with real pairs: a random
+    split should come out "Same" in almost every column.
+    """
+
+    # Distances (0 to 1) below this are "Same".
+    same_below: float = 0.05
+    # Distances above this are "Large change"; between both, "Small change".
+    large_above: float = 0.15
+    # Values sampled per side for the KS distances (numbers, dates, text lengths). The same
+    # size as Profile's sample: sampling alone moves KS by less than 0.01, far below same_below.
+    sample_rows: int = 200_000
+    # Pairs of datasets whose comparison the cache keeps (each order is one pair).
+    cache_max_pairs: int = 4
+    # Columns compared in detail kept by the cache (one entry per pair and column).
+    cache_max_columns: int = 32
+    # Bins of the Distribution chart, the same edges for A and B.
+    hist_bins: int = 20
+    # Points of each curve of the Cumulative chart.
+    cdf_points: int = 80
+    # Categories listed in the detail of a categorical column (the largest in A or B).
+    top_categories: int = 15
+    # Relative change (0.25 = 25%) at which the colour of a cell of the Matrix view is full.
+    matrix_saturation: float = 0.25

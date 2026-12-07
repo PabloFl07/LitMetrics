@@ -33,8 +33,14 @@ from datetime import datetime
 import pandas as pd
 import streamlit as st
 
-from litmetrics.config import CleanConfig, LoadConfig, ProfileConfig, VisualizeConfig
-from litmetrics.core import columns, profile, visualize
+from litmetrics.config import (
+    CleanConfig,
+    CompareConfig,
+    LoadConfig,
+    ProfileConfig,
+    VisualizeConfig,
+)
+from litmetrics.core import columns, compare, profile, visualize
 from litmetrics.core.clean.checkpoints import MemoryStore
 from litmetrics.core.clean.engine import Cleaner
 from litmetrics.core.clean.history import ReportHistory, SavedReport
@@ -324,3 +330,64 @@ def forget_report(report_id: str) -> None:
 
 def clear_reports() -> None:
     _report_history().clear()
+
+
+# Compare
+
+
+@st.cache_data(
+    max_entries=CompareConfig.cache_max_pairs, show_spinner="Comparing columns…", show_time=True
+)
+def compare_columns(
+    id_a: str,
+    id_b: str,
+    _df_a: pd.DataFrame,
+    _df_b: pd.DataFrame,
+    schema_a: Schema,
+    schema_b: Schema,
+    names: tuple[str, ...],
+) -> pd.DataFrame:
+    """Distance and verdict of each column of ``names`` between A and B.
+
+    Measures of single columns: ``id_a`` and ``id_b`` are the ids of the whole datasets, as
+    for the Profile column tables. The order of the ids is part of the key: A is the reference.
+    """
+    cfg = CompareConfig
+    return compare.compare_columns(
+        _df_a,
+        _df_b,
+        schema_a,
+        schema_b,
+        names,
+        sample_rows=cfg.sample_rows,
+        same_below=cfg.same_below,
+        large_above=cfg.large_above,
+        workers=_WORKERS,
+    )
+
+
+@st.cache_data(max_entries=CompareConfig.cache_max_columns, show_spinner=False)
+def compare_column(
+    id_a: str,
+    id_b: str,
+    _df_a: pd.DataFrame,
+    _df_b: pd.DataFrame,
+    name: str,
+    kind: SemanticType,
+) -> compare.ColumnComparison:
+    """Detail of one common column, compared as ``kind`` (``compare.compare_column``).
+
+    Computed when the column is opened, once per pair and column, like the inspector of
+    Profile. Small, so many columns fit in the cache.
+    """
+    cfg = CompareConfig
+    return compare.compare_column(
+        _df_a,
+        _df_b,
+        name,
+        kind,
+        sample_rows=cfg.sample_rows,
+        bins=cfg.hist_bins,
+        cdf_points=cfg.cdf_points,
+        top_categories=cfg.top_categories,
+    )

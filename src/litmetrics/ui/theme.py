@@ -20,7 +20,7 @@ from typing import Any, Literal
 
 import streamlit as st
 
-from litmetrics.ui.charts import ChartColors, ChartTheme, mix, with_alpha
+from litmetrics.ui.charts import ChartColors, ChartTheme, CompareColors, mix, with_alpha
 
 type Mode = Literal["light", "dark"]
 # Reads a theme option by its full name ("theme.light.primaryColor"); None when it is not set.
@@ -50,6 +50,10 @@ _SEMANTIC_SOFT_ALPHA: dict[Mode, float] = {"light": 0.10, "dark": 0.16}
 # Shadows: the text color in light mode (a tinted gray), black in dark mode, where a gray
 # shadow would glow. Opacity of the subtle and of the raised shadow.
 _SHADOW_ALPHA: dict[Mode, tuple[float, float]] = {"light": (0.06, 0.12), "dark": (0.35, 0.55)}
+# Share of black (light mode) or white (dark mode) mixed into the yellow of side B of Compare
+# for its text. 0.24 is the least that reaches 4.5:1 on the page and card colors of every
+# variant (variant 0, light mode); tests/unit/ui/test_theme.py checks it.
+_SIDE_TEXT = 0.25
 # Share of white mixed into the accent for the light end of bar gradients and the box fill.
 _CHART_LIGHT = 0.45
 # Share of the page background mixed into the inner stops of the diverging scale, and into its
@@ -167,6 +171,10 @@ def tokens(p: Palette, mode: Mode) -> dict[str, str]:
         "warning-soft": with_alpha(p.yellow, soft),
         "error": p.red,
         "error-soft": with_alpha(p.red, soft),
+        # Text in the colors of the two sides of Compare, A (the reference) and B: values
+        # of A in the summary, columns only in B. Their marks use the theme colors directly.
+        "side-a-text": side_text(p, mode)[0],
+        "side-b-text": side_text(p, mode)[1],
     }
 
 
@@ -217,6 +225,33 @@ def chart_colors(mode: Mode | None = None, lookup: Lookup = st.get_option) -> Ch
             mix(p.red, p.background, _DIVERGING_INNER),
             p.red,
         ),
+    )
+
+
+def side_text(p: Palette, mode: Mode) -> tuple[str, str]:
+    """Text colors of A and B in Compare: the link color (4.5:1 in both modes) and the yellow
+    moved away from the background, which alone reads poorly on a light page.
+    """
+    away = _BLACK if mode == "light" else _WHITE
+    return p.link, mix(p.yellow, away, _SIDE_TEXT)
+
+
+def compare_colors(mode: Mode | None = None, lookup: Lookup = st.get_option) -> CompareColors:
+    """Colors of A and B in the Compare page for ``mode`` (default: the active one).
+
+    Marks take the theme colors (graphics need 3:1); text takes ``side_text``, the same as
+    the ``--lm-side-a-text`` / ``--lm-side-b-text`` tokens of the stylesheets.
+    """
+    mode = mode or active_mode()
+    p = palette(mode, lookup)
+    a_text, b_text = side_text(p, mode)
+    return CompareColors(
+        a=p.primary,
+        b=p.yellow,
+        a_text=a_text,
+        b_text=b_text,
+        gap=p.text,
+        neutral=mix(p.gray, p.background, 0.4),
     )
 
 

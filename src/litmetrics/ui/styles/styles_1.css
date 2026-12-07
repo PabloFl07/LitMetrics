@@ -104,3 +104,11 @@ div[data-testid="stForm"] {
     transition: box-shadow 0.2s ease;
   }
 }
+
+/* ---------- Compare ------------------------------------------------------------------------
+ * Radius of the rows of the list and of the band of the detail (the rest in styles_base.css).
+ */
+[class*="st-key-compare_row"],
+.st-key-compare_explain {
+  border-radius: 8px;
+}

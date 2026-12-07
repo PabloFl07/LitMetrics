@@ -80,6 +80,29 @@ class ChartColors:
 
 
 @dataclass(frozen=True)
+class CompareColors:
+    """Colors of the two sides of the Compare page, the same in every chart and table.
+
+    Built from the theme by ``theme.compare_colors``.
+
+    Attributes:
+        a: Marks of the reference (A): the accent of the theme.
+        b: Marks of the dataset compared with it (B): the theme's yellow, far from the accent.
+        a_text: Text in the color of A (labels), readable on the page (4.5:1).
+        b_text: Same for B: the yellow darkened (light mode) or lightened (dark mode).
+        gap: The line at the largest gap of the cumulative curves: the text color.
+        neutral: Lines joining A and B in the Quantiles chart.
+    """
+
+    a: str
+    b: str
+    a_text: str
+    b_text: str
+    gap: str
+    neutral: str
+
+
+@dataclass(frozen=True)
 class ChartTheme:
     """Look shared by every chart, applied by ``themed`` on top of what a builder returns.
 
@@ -470,3 +493,225 @@ def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
         else:
             merged[key] = value
     return merged
+
+
+# Compare: A against B
+
+
+# Opacity of the bars of A in the Distribution chart: B is drawn as an outline on top.
+_SIDE_A_FILL = 0.35
+
+
+def compare_histogram_options(
+    labels: list[str],
+    share_a: list[float],
+    share_b: list[float],
+    colors: CompareColors,
+) -> dict[str, Any]:
+    """Histograms of A and B on the same bins, on top of each other.
+
+    A is drawn as translucent bars, B as an outline over them, so both stay visible where they
+    overlap. Heights are shares of the rows of each side (0 to 1), shown as %.
+
+    Args:
+        labels: One label per bin ("10 to 12.5"), shown only in the tooltip.
+        share_a: Share of the values of A in each bin.
+        share_b: Same for B.
+    """
+
+    def bars(name: str, data: list[float], style: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "name": name,
+            "type": "bar",
+            "data": [round(v * 100, 2) for v in data],
+            # Both series on the same slot: B over A.
+            "barGap": "-100%",
+            "barCategoryGap": "4%",
+            "itemStyle": style,
+            "animationDuration": _ANIMATION_MS,
+            "animationEasing": "cubicOut",
+        }
+
+    return {
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "shadow"}, "valueFormatter": _PCT},
+        "grid": _grid(),
+        "xAxis": {
+            "type": "category",
+            "data": labels,
+            "axisLabel": {"show": False},
+            "axisTick": {"show": False},
+        },
+        "yAxis": {
+            "type": "value",
+            "axisLabel": {"formatter": "{value}%"},
+            "splitLine": {"lineStyle": _SPLIT_LINE},
+        },
+        "series": [
+            bars("A", share_a, {"color": with_alpha(colors.a, _SIDE_A_FILL)}),
+            bars(
+                "B",
+                share_b,
+                {"color": "transparent", "borderColor": colors.b, "borderWidth": 2},
+            ),
+        ],
+    }
+
+
+def compare_cdf_options(
+    x: list[float],
+    cdf_a: list[float],
+    cdf_b: list[float],
+    gap_at: float | None,
+    gap_label: str,
+    colors: CompareColors,
+    axis_formatter: Js | None = None,
+) -> dict[str, Any]:
+    """Cumulative shares of A (solid) and B (dashed), with a line at their largest gap.
+
+    Args:
+        x: Values where the shares are given, in increasing order.
+        cdf_a: Share of the values of A at or below each value of ``x`` (0 to 1).
+        cdf_b: Same for B.
+        gap_at: Value of the largest gap (the KS distance), or None to draw no line.
+        gap_label: Text of that line ("Largest gap 18.4% at 149,500").
+        axis_formatter: Labels of the x axis (dates are seconds); None writes the numbers.
+    """
+
+    def curve(name: str, shares: list[float], color: str, line: str) -> dict[str, Any]:
+        return {
+            "name": name,
+            "type": "line",
+            "data": [[v, round(s * 100, 2)] for v, s in zip(x, shares, strict=True)],
+            "showSymbol": False,
+            "lineStyle": {"color": color, "width": 2.5, "type": line},
+            "itemStyle": {"color": color},
+            "animationDuration": _ANIMATION_MS,
+        }
+
+    a = curve("A", cdf_a, colors.a, "solid")
+    if gap_at is not None:
+        a["markLine"] = {
+            "silent": True,
+            "symbol": "none",
+            "data": [
+                {
+                    "xAxis": gap_at,
+                    "lineStyle": {"color": colors.gap, "width": 1.5, "type": "solid"},
+                    "label": {
+                        "formatter": gap_label,
+                        "color": colors.gap,
+                        "fontWeight": "bold",
+                        **_NO_OUTLINE,
+                    },
+                }
+            ],
+        }
+    x_axis: dict[str, Any] = {
+        "type": "value",
+        "scale": True,
+        "splitLine": {"show": False},
+        "axisLabel": {"hideOverlap": True},
+    }
+    if axis_formatter is not None:
+        x_axis["axisLabel"]["formatter"] = axis_formatter
+    return {
+        "tooltip": {"trigger": "axis", "valueFormatter": _PCT},
+        "grid": {**_grid(), "top": 32},
+        "xAxis": x_axis,
+        "yAxis": {
+            "type": "value",
+            "min": 0,
+            "max": 100,
+            "axisLabel": {"formatter": "{value}%"},
+            "splitLine": {"lineStyle": _SPLIT_LINE},
+        },
+        "series": [a, curve("B", cdf_b, colors.b, "dashed")],
+    }
+
+
+def compare_quantiles_options(
+    labels: list[str],
+    values_a: list[float],
+    values_b: list[float],
+    texts_a: list[str],
+    texts_b: list[str],
+    colors: CompareColors,
+    axis_formatter: Js | None = None,
+) -> dict[str, Any]:
+    """One row per percentile: a dot for A, a dot for B and a line joining them.
+
+    Args:
+        labels: Percentiles, from the lowest ("p5") to the highest; the lowest is drawn on top.
+        values_a: Value of each percentile in A.
+        values_b: Same in B.
+        texts_a: Label of each dot of A (its value, formatted).
+        texts_b: Label of each dot of B (its value and the change).
+        axis_formatter: Labels of the x axis (dates are seconds); None writes the numbers.
+    """
+    rows = range(len(labels))
+
+    def dots(
+        name: str, values: list[float], texts: list[str], color: str, text_color: str, side: str
+    ) -> dict[str, Any]:
+        return {
+            "name": name,
+            "type": "scatter",
+            "symbolSize": 13,
+            "z": 3,
+            "data": [
+                {"value": [v, i], "label": {"formatter": t}}
+                for i, v, t in zip(rows, values, texts, strict=True)
+            ],
+            "itemStyle": {"color": color},
+            "label": {"show": True, "position": side, "color": text_color, **_NO_OUTLINE},
+        }
+
+    # A on the side of lower values, B on the other, so the labels never overlap.
+    side_a = ["left" if a <= b else "right" for a, b in zip(values_a, values_b, strict=True)]
+    links = [
+        {
+            "type": "line",
+            "silent": True,
+            "symbol": "none",
+            "data": [[a, i], [b, i]],
+            "lineStyle": {"color": colors.neutral, "width": 3},
+            "tooltip": {"show": False},
+        }
+        for i, a, b in zip(rows, values_a, values_b, strict=True)
+    ]
+    a_series = dots("A", values_a, texts_a, colors.a, colors.a_text, "left")
+    b_series = dots("B", values_b, texts_b, colors.b, colors.b_text, "right")
+    for i, side in enumerate(side_a):
+        a_series["data"][i]["label"]["position"] = side
+        b_series["data"][i]["label"]["position"] = "right" if side == "left" else "left"
+    x_axis: dict[str, Any] = {
+        "type": "value",
+        "scale": True,
+        "splitLine": {"lineStyle": _SPLIT_LINE},
+        "axisLabel": {"hideOverlap": True},
+    }
+    if axis_formatter is not None:
+        x_axis["axisLabel"]["formatter"] = axis_formatter
+    return {
+        "tooltip": {"trigger": "item"},
+        # Room on both sides for the labels of the outer dots.
+        "grid": {"left": 48, "right": 120, "top": 8, "bottom": 8, "containLabel": True},
+        "xAxis": x_axis,
+        "yAxis": {
+            "type": "category",
+            "data": labels,
+            "inverse": True,
+            "axisTick": {"show": False},
+            "axisLine": {"show": False},
+        },
+        "series": [*links, a_series, b_series],
+    }
+
+
+# Tooltip values of the Compare charts, already in %.
+_PCT = Js("function (v) { return v == null ? '' : v.toFixed(1) + '%'; }")
+
+
+def date_axis_formatter() -> Js:
+    """Labels of an axis whose values are dates as seconds since 1970 (UTC): YYYY-MM-DD."""
+    return Js("function (v) { return new Date(v * 1000).toISOString().slice(0, 10); }")

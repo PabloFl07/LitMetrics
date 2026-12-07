@@ -5,6 +5,7 @@ import streamlit as st
 from litmetrics.config import PageConfig
 from litmetrics.ui import reading, sidebar, state, style
 from litmetrics.ui.pages.clean import clean_page
+from litmetrics.ui.pages.compare import compare_page
 from litmetrics.ui.pages.home import home_page
 from litmetrics.ui.pages.load import load_page
 from litmetrics.ui.pages.profile import profile_page
@@ -26,6 +27,9 @@ def build_pages() -> tuple[st.Page, ...]:
             title="Visualization",
             icon=":material/bar_chart:",
             url_path="visualize",
+        ),
+        st.Page(
+            compare_page, title="Compare", icon=":material/compare_arrows:", url_path="compare"
         ),
     )
 

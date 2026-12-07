@@ -121,3 +121,104 @@ a[data-testid="stPageLink-NavLink"]:hover {
 [class*="st-key-viz_range_ends_"] [data-testid="stNumberInputStepDown"] {
   display: none;
 }
+
+/* ---------- Compare ------------------------------------------------------------------------
+ * Summary cards are st.metric in .st-key-headline, like the KPIs of Profile. The value is
+ * "A -> B" with "A ->" in italics: drawn upright, smaller and in the text color of A. It
+ * wraps on a narrow card (after the arrow, then before the unit of B) instead of being cut.
+ */
+.st-key-compare_summary [data-testid="stMetricValue"],
+.st-key-compare_summary [data-testid="stMetricValue"] * {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: normal;
+  word-break: normal;
+  text-overflow: clip;
+}
+
+.st-key-compare_summary [data-testid="stMetricValue"] em {
+  font-style: normal;
+  font-size: 0.6em;
+  color: var(--lm-side-a-text);
+}
+
+/* Swap button: a square target of 44 px, the least a touch target should be. Its label stays
+ * for screen readers only. */
+.st-key-compare_swap button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.st-key-compare_swap button [data-testid="stMarkdownContainer"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Rows of the list: the whole row is the target of the button laid over it, which is
+ * invisible; the dot, name, type and distance underneath are what the eye reads. The radius
+ * is set by each variant. */
+[class*="st-key-compare_row"] {
+  position: relative;
+  min-height: 44px;
+  padding: 4px 8px;
+}
+
+[class*="st-key-compare_row"]:hover {
+  background-color: var(--lm-accent-soft);
+}
+
+[class*="st-key-compare_rowsel_"] {
+  background-color: var(--lm-accent-soft);
+  box-shadow: inset 3px 0 0 var(--lm-accent);
+}
+
+[class*="st-key-compare_row"] code {
+  background-color: transparent;
+  padding: 0;
+  overflow-wrap: break-word;
+}
+
+[class*="st-key-compare_pick_"] {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+[class*="st-key-compare_pick_"] button {
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+
+[class*="st-key-compare_row"]:has(button:focus-visible) {
+  outline: 2px solid var(--lm-focus);
+  outline-offset: -2px;
+}
+
+/* Columns only in one side, under the list; those only in B in the text color of B. */
+.st-key-compare_panel_footer {
+  border-top: 1px solid var(--lm-border);
+  padding-top: 8px;
+}
+
+.st-key-compare_only_b strong {
+  font-weight: inherit;
+  color: var(--lm-side-b-text);
+}
+
+/* Detail: the distance large, and what the verdict means on a tinted band (radius set by
+ * each variant). */
+.st-key-compare_distance strong {
+  font-family: var(--lm-font-mono);
+  font-size: 1.75rem;
+  font-weight: 500;
+}
+
+.st-key-compare_explain {
+  background-color: var(--lm-surface);
+  padding: 8px 16px;
+}

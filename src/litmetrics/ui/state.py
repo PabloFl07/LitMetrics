@@ -71,6 +71,13 @@ State kept per browser session:
     clean_editor  Rows of the general rules editor: one id per rule, in order. Each id
                 names the widgets of one rule.
     clean_editor_next  Last id given to a row of either rules editor.
+    compare_with  Id of the dataset in memory the Compare page compares the active one with
+                (B), or None. Kept when the active dataset changes: the user often loads a
+                new file to compare it with the one before.
+    compare_swapped  Whether Compare shows B as the reference (A) and the active dataset as
+                B. Back to False whenever A or B changes: a swap belongs to one pair.
+    compare_column  Column shown in the detail of Compare, or None (the most changed one). A
+                ``WIDGET_PREFIX`` key: it names a column, so it is cleared with the dataset.
 
 The active dataset changes on a new read (``set_dataset``), when the user picks one kept in
 memory (``switch_dataset``) or removes it (``clear_dataset``).
@@ -116,6 +123,8 @@ _CLEAN_CHECKS_OFF = "clean_checks_off"
 _CLEAN_MESSAGES = "clean_messages"
 _CLEAN_EDITOR = "clean_editor"
 _CLEAN_EDITOR_NEXT = "clean_editor_next"
+_COMPARE_WITH = "compare_with"
+_COMPARE_SWAPPED = "compare_swapped"
 
 _MULTIPART = "multipart"
 _PART = "part"
@@ -129,9 +138,16 @@ SWITCHER_WIDGET = "dataset_switcher"
 # SWITCHER_WIDGET, set to the active one before every draw (``sync_part_switcher``).
 PART_SWITCHER_WIDGET = "part_switcher"
 
+# Key of the selector of B in the Compare page. Not WIDGET_PREFIX: it lists datasets, not
+# columns; set to ``compare_with`` before every draw (``sync_compare_switcher``).
+COMPARE_WIDGET = "compare_with_selector"
+
 # Widgets whose value depends on the columns of the dataset use this prefix,
 # so they are cleared when a new dataset is loaded.
 WIDGET_PREFIX = "w_"
+
+# Column picked in Compare. Not a widget, but it names a column: cleared like one.
+_COMPARE_COLUMN = WIDGET_PREFIX + "compare_column"
 
 
 # Initialization
@@ -179,6 +195,9 @@ def _defaults() -> dict[str, Any]:
         _CLEAN_MESSAGES: (),
         _CLEAN_EDITOR: (),
         _CLEAN_EDITOR_NEXT: 0,
+        _COMPARE_WITH: None,
+        _COMPARE_SWAPPED: False,
+        _COMPARE_COLUMN: None,
     }
 
 
@@ -550,6 +569,47 @@ def set_chart_filters(ids: Iterable[int]) -> None:
     st.session_state[_CHART_FILTERS] = tuple(ids)
 
 
+# Compare: the dataset compared with the active one, and their order
+
+
+def get_compare_with() -> str | None:
+    """Id of the dataset Compare compares the active one with (B), or None."""
+    return st.session_state[_COMPARE_WITH]
+
+
+def set_compare_with(dataset_id: str | None) -> None:
+    """Compare the active dataset with ``dataset_id``. A new B undoes a swap."""
+    if st.session_state[_COMPARE_WITH] != dataset_id:
+        st.session_state[_COMPARE_SWAPPED] = False
+    st.session_state[_COMPARE_WITH] = dataset_id
+
+
+def is_compare_swapped() -> bool:
+    """Whether Compare takes B as the reference (A) and the active dataset as B."""
+    return st.session_state[_COMPARE_SWAPPED]
+
+
+def swap_compare() -> None:
+    """Swap A and B in Compare. The active dataset does not change."""
+    st.session_state[_COMPARE_SWAPPED] = not st.session_state[_COMPARE_SWAPPED]
+
+
+def get_compare_column() -> str | None:
+    """Column shown in the detail of Compare, or None when the user has not picked one."""
+    # get: the key is dropped with the dataset and only filled again on the next run.
+    return st.session_state.get(_COMPARE_COLUMN)
+
+
+def set_compare_column(name: str) -> None:
+    """Show column ``name`` in the detail of Compare."""
+    st.session_state[_COMPARE_COLUMN] = name
+
+
+def sync_compare_switcher() -> None:
+    """Point the selector of B at ``compare_with``. Call it before drawing the selector."""
+    st.session_state[COMPARE_WIDGET] = st.session_state[_COMPARE_WITH]
+
+
 def sync_switcher() -> None:
     """Point the sidebar selector at the active dataset. Call it before drawing the selector.
 
@@ -764,6 +824,8 @@ def _reset_dependent_state() -> None:
     st.session_state[_CLEAN_DOMAIN_EDITOR] = ()
     st.session_state[_CLEAN_DOMAIN_FOR] = None
     st.session_state[_CLEAN_LEFT_OUT] = ()
+    # A new A: a swap belongs to the pair it was made on. B is kept.
+    st.session_state[_COMPARE_SWAPPED] = False
     st.session_state[_WIDGET_PREFS] = {
         k: v for k, v in _prefs().items() if not k.startswith(WIDGET_PREFIX)
     }
