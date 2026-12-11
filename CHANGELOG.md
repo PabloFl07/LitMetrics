@@ -7,6 +7,42 @@ change behavior).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-11
+
+### Added
+
+- **Cleaning page**: finds what is wrong in the active dataset and fixes it, in fixed stages
+  (text, types, impossible values, column rules, outliers and rare values, useless columns,
+  missing values, duplicates, column names). Each finding is a step of a feed with its
+  action; the user decides any of them, otherwise a ruleset does, otherwise the default. A
+  side panel shows the numbers before and after, and the clean dataset can be used as another
+  dataset in memory (the original stays) or exported. Logic in `core/clean/`, nothing of it
+  imports Streamlit.
+- **Rulesets**: general rules (subject, condition, action, scope) and column rules (allowed
+  values and ranges), edited on the page, saved as JSON in `~/.litmetrics/rulesets`
+  (`LITMETRICS_RULESETS` names another folder), downloaded and loaded again. A built-in
+  ruleset (`litmetrics-1`) is the starting point. The feed shows which rule decided each step
+  and when rules or earlier steps interfere with it.
+- **Cleaning report** of a run as JSON, Markdown or HTML; the last ones (`CleanConfig.max_reports`)
+  stay in a history that can be downloaded even without a dataset.
+- **Compare page**: the active dataset (A) against another one in memory (B), with swap.
+  Summary cards, the columns they share and one distance from 0 to 1 per common column (KS
+  for numbers, dates and text lengths, TVD for categories, shared values for identifiers)
+  with a verdict (same, small change, large change). The columns panel shows a List or a
+  Matrix, filtered by verdict; the detail of a column charts A and B (distribution,
+  cumulative, categories). Logic in `core/compare.py`.
+- Every download (Export, reports, problem report) has a "File name" field; the extension of
+  the format is always added.
+- Home lists Cleaning and Compare as ready steps; Compare needs two datasets in memory.
+
+### Changed
+
+- Pages have no title or header: the top navigation names them. Profile is named
+  "Profiling" and Clean "Cleaning" in the navigation; their URLs (`/profile`, `/clean`) stay.
+- Datasets in memory (Load) and saved rulesets (Cleaning) are drawn by the same list row
+  (`ui/lists.py`).
+- The stylesheet of the Cleaning page (`styles_clean.css`) is loaded by every style variant.
+
 ## [0.6.0] - 2026-11-26
 
 ### Added
@@ -236,7 +272,8 @@ change behavior).
 
 - Project structure: Streamlit app with top navigation, uv, ruff, pre-commit and pytest.
 
-[Unreleased]: https://github.com/PabloFl07/LitMetrics/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/PabloFl07/LitMetrics/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/PabloFl07/LitMetrics/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/PabloFl07/LitMetrics/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/PabloFl07/LitMetrics/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/PabloFl07/LitMetrics/compare/v0.3.0...v0.4.0

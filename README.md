@@ -2,12 +2,12 @@
 
 # LitMetrics
 
-**Explore a dataset in the browser: load a file, analyze its data and plot it.**
+**Explore a dataset in the browser: load a file, analyze it, clean it, plot it and compare it.**
 
 [![Python](https://img.shields.io/badge/python-3.14-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Streamlit](https://img.shields.io/badge/streamlit-1.66-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
-[![Version](https://img.shields.io/badge/version-0.6.0-blue)](pyproject.toml)
+[![Version](https://img.shields.io/badge/version-0.7.0-blue)](pyproject.toml)
 
 </div>
 
@@ -16,7 +16,8 @@
 LitMetrics is a Streamlit app for the first look at a new dataset. Upload a CSV, Excel,
 Parquet, Feather or SQLite file and it works out how the file is written, reads it, figures out what each column means, and shows what
 needs attention before any analysis: missing values, duplicates, constant columns, likely
-identifiers and strongly correlated pairs. Then it charts the data with a chart builder.
+identifiers and strongly correlated pairs. Then it cleans the data with rules you can save
+and reuse, charts it with a chart builder and compares it with another version of the data.
 
 It is built for real-world files: European Excel exports with `;` and cp1252, files without a
 header, dates and numbers stored as text, and datasets with millions of rows.
@@ -34,7 +35,7 @@ header, dates and numbers stored as text, and datasets with millions of rows.
 ### Home
 
 - **Where you are**: the active dataset (rows, columns, format, datasets in memory) with links
-  to Profile, Visualization and Load, or the formats that can be read when nothing is loaded
+  to the next steps, or the formats that can be read when nothing is loaded
   yet.
 - **One card per step** of the flow; steps that need a dataset stay locked until one is loaded.
 
@@ -56,7 +57,7 @@ header, dates and numbers stored as text, and datasets with millions of rows.
 - **Datasets in memory**: the last datasets read are kept; switch between them from the
   sidebar, or open and remove them from the Load page.
 
-### Profile
+### Profiling
 
 - **Headline numbers**: missing cells, rows with missing values, duplicate rows, constant
   columns and memory use.
@@ -73,6 +74,23 @@ header, dates and numbers stored as text, and datasets with millions of rows.
 - **Skip columns**: leave out data that is hard to deal with, such as codes stored as numbers
   (phone numbers, postal codes), so it does not distort the statistics.
 
+### Cleaning
+
+- **Findings in stages**: text (extra spaces, missing-value markers such as `N/A`, spelling
+  variants), types (yes/no as booleans, numbers stored as text), impossible values (dates out
+  of range or in the future, negatives), column rules, outliers and rare values, useless
+  columns, missing values, duplicate rows and column names.
+- **You decide**: every finding is a step with an action (fix, drop, fill, skip...). Your
+  decision wins over a ruleset, and a ruleset over the default; the feed says who decided.
+- **Rulesets**: general rules (subject, condition, action, scope) and column rules (allowed
+  values and ranges), saved as JSON in `~/.litmetrics/rulesets` (or the folder named by
+  `LITMETRICS_RULESETS`) to reuse on the next file. Starts from the built-in `litmetrics-1`.
+- **Before and after**: rows and columns of the clean dataset against the original, steps
+  applied and cells changed.
+- **Use or export** the clean dataset: it joins the datasets in memory (the original stays) or
+  downloads from the Export dialog.
+- **Cleaning report** as JSON, Markdown or HTML, with a history of the last reports.
+
 ### Visualization
 
 - **Chart builder**: bar, line, histogram, scatter, boxplot, pie and heatmap, only the kinds
@@ -88,11 +106,22 @@ header, dates and numbers stored as text, and datasets with millions of rows.
 - **Save and load** a chart as JSON, also on another dataset; download the data behind the
   chart as CSV.
 
+### Compare
+
+- **A against B**: the active dataset against another one in memory, with a swap button.
+- **Summary cards**: size, missing cells and duplicates of both, with the change.
+- **One distance per common column**, from 0 (same values) to 1 (nothing in common): KS for
+  numbers, dates and text lengths, total variation for categories, shared values for
+  identifiers, with a verdict (same, small change, large change). Columns only in A or B are
+  listed apart.
+- **Columns panel** as a List or a Matrix, filtered by verdict, and the detail of any column
+  with its distribution, cumulative curve or categories in A and B.
+
 ### Export
 
 - **Download the active dataset** as CSV, Parquet or Feather from the sidebar of any page,
-  named after the file and its table (`shop_orders.parquet`). The file is only written when
-  you click Download.
+  named after the file and its table (`shop_orders.parquet`) or as you type it. The file is
+  only written when you click Download.
 - **No silent losses**: before the download, a warning lists what the file will not hold as
   in the original (values that could not be read, written empty; values the loader changed,
   such as binary data or nested values; risky file names; slow CSV exports of large datasets).
@@ -149,6 +178,8 @@ src/litmetrics/
 │   ├── profile.py      Missing values, duplicates, correlation, issues
 │   ├── columns.py      Per-column tables and detail
 │   ├── report.py       Data quality report (Markdown, from a Jinja2 template)
+│   ├── clean/          Cleaning: findings, operations, rulesets, engine and report
+│   ├── compare.py      Two datasets compared column by column
 │   ├── visualize/      Chart data: chart kinds, columns offered, filters, saved charts
 │   ├── sampling.py     Random samples with a fixed seed
 │   └── parallel.py     One column per thread for numpy work
@@ -159,11 +190,13 @@ src/litmetrics/
     ├── chart_style.py  Look of the Visualization charts
     ├── echarts.py      Draws charts with the theme of the page
     ├── theme.py        Colors and fonts read from the theme
-    ├── style.py        Stylesheets, page header and cards
+    ├── style.py        Stylesheets and cards
     ├── tables.py       Rows prepared for st.dataframe
     ├── reading.py      Reads a dataset into the session
     ├── text.py         Text for the user: escaped names, byte sizes
     ├── skip.py         "Skip columns" selector shared by Profile and Visualization
+    ├── file_name.py    "File name" field of every download
+    ├── lists.py        Rows of the lists of datasets and rulesets
     ├── sidebar.py      Dataset and table switcher and Export, shown on every page
     ├── themes/         Streamlit theme of each style variant
     ├── styles/         Stylesheet of each style variant

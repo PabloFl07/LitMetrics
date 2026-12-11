@@ -1,12 +1,13 @@
 # litmetrics
 
 Streamlit app to explore a dataset: load a file, check its quality and plot it with ECharts.
-Flow of the user: Load → Profile → Visualization.
+Flow of the user: Load → Profile → Cleaning → Visualization, and Compare for two datasets.
 
-Status: Home, Load (CSV, SQLite, Excel, Parquet, Feather), Profile, Visualization (a chart
-builder: 7 kinds, row filters, style, save / load as JSON) and Export (CSV, Parquet, Feather,
-from the sidebar) work. Compare (branch `feature/compare`, design and guide in `drafts/`):
-pair A / B with swap, summary cards, columns panel (List / Matrix) and the detail of a column.
+Status (0.7.0): Home, Load (CSV, SQLite, Excel, Parquet, Feather), Profile, Cleaning (findings
+in stages, user decisions, rulesets as JSON, report), Visualization (a chart builder: 7 kinds,
+row filters, style, save / load as JSON), Compare (pair A / B with swap, summary cards, columns
+panel List / Matrix, detail of a column) and Export (CSV, Parquet, Feather, from the sidebar)
+work.
 
 ## Commands
 
@@ -49,6 +50,9 @@ src/litmetrics/
     schema.py       Semantic type of each column, and conversion to its dtype at load time
     profile.py      Base pass (missing, distinct, duplicates), correlation, issues and
                     ISSUE_INFO (title, severity, why, action of each kind of issue)
+    clean/          Cleaning (docstring of clean/__init__.py lists its modules): detectors
+                    (findings per stage), ops, column rules (domain), rulesets as JSON,
+                    checkpoints, the engine (``Cleaner.run``) and the report
     compare.py      Two datasets compared: common columns, one distance from 0 to 1 per common
                     column (KS, TVD, shared values) with a verdict, and the detail of one column
     report.py       Data quality report as Markdown (Issues tab, "Download report"), rendered
