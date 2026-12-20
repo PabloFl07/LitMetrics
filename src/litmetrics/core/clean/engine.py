@@ -548,8 +548,9 @@ def affects(op: ops.Op, finding: Finding) -> bool:
     """Whether applying ``op`` may change ``finding``: it changes something the finding reads.
 
     Dropping rows changes every column; any other operation, its own (``Op.columns``). A
-    finding reads its columns (``_reads``), or every one (duplicate rows). The column names
-    finding reads the list of columns, not their values: only dropping a column changes it.
+    finding reads its columns (``_reads``), or every one (duplicate rows, which dropping the
+    column that told them apart changes too). The column names finding reads the list of
+    columns, not their values: only dropping a column changes it.
     Whether it did change it is ``Step.after``.
     """
     if finding.kind is Kind.NAMES:
@@ -558,7 +559,9 @@ def affects(op: ops.Op, finding: Finding) -> bool:
         return True
     changed = set(op.columns())
     names = _reads(finding)
-    return bool(changed & set(names)) if names else bool(changed)
+    if not names:
+        return bool(changed) or isinstance(op, ops.DropColumns)
+    return bool(changed & set(names))
 
 
 def _cost(detected: Finding, finding: Finding, op: ops.Op) -> tuple[int, int]:

@@ -253,3 +253,14 @@ def test_file_that_is_not_a_workbook_is_a_read_error(data):
         describe_sheets(_source(data))
     with pytest.raises(ReadError, match=re.escape("'book.xlsx'")):
         _load(data)
+
+
+def test_names_that_look_the_same_are_told_apart():
+    """A header with the number 2020 and the text "2020" gives two columns.
+
+    Case: both named "2020": the app failed with ``AttributeError`` when typing them.
+    Affects: core/io/excel_loader.py (_names)
+    How: reads a sheet whose first row has both, and a "2020.1" already taken.
+    """
+    df = _load(xlsx({"S": [["2020", "2020.1", 2020], [1, 2, 3]]})).df
+    assert df.to_dict("list") == {"2020": [1], "2020.1": [2], "2020.2": [3]}

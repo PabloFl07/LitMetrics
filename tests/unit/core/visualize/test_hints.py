@@ -8,6 +8,7 @@ text, a placeholder date and a correlated pair.
 
 from dataclasses import replace
 
+import pandas as pd
 from fixtures import samples
 from fixtures.chart_limits import HINT_LIMITS
 
@@ -110,3 +111,19 @@ def test_free_text_filter_lists_only_the_most_frequent_values(chart_dataset):
     hints = viz.column_hints(df, schema, replace(HINT_LIMITS, filter_values=5))
     top = df["city"].value_counts().index[:5]
     assert hints.offer("city").listed == tuple(top)
+
+
+def test_infinite_values_do_not_set_the_ends_of_a_filter():
+    """The range filter of a column with infinite values goes from its lowest to its highest
+    finite one.
+
+    Case: a slider up to infinity: the Visualization page failed with ``OverflowError``.
+    Affects: core/visualize/hints.py (_ends)
+    How: a column with ``inf`` and ``-inf`` among 1 to 4, and one with nothing else.
+    """
+    inf = float("inf")
+    frame = pd.DataFrame({"x": [1.5, inf, 4.0, -inf], "all": [inf, -inf, inf, inf]})
+    dataset, schema = prepare_dataset(LoadedDataset(frame, "i.csv", "CSV"))
+    hints = viz.column_hints(dataset.df, schema, HINT_LIMITS)
+    assert hints.offer("x") == viz.Numbers(1.5, 4.0, integer=False)
+    assert ("all", "no values") in hints.left_out

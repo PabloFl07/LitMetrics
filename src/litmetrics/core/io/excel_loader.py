@@ -20,6 +20,7 @@ into text, as a CSV column would be, and listed in ``details``:
 
 import datetime as dt
 import io
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
 import pandas as pd
@@ -121,7 +122,7 @@ class ExcelLoader:
                 raise ReadError(f"Sheet '{sheet}' of '{name}' cannot be read: {e}") from e
         if df.empty:
             raise ReadError(f"Sheet '{sheet}' of '{name}' has no data rows.")
-        df.columns = [str(column) for column in df.columns]
+        df.columns = _names(df.columns)
         df, times, mixed = _to_text(df)
         details = {PART_LABEL.lower(): sheet}
         if times:
@@ -130,6 +131,19 @@ class ExcelLoader:
             details["mixed columns"] = ", ".join(mixed) + " (read as text)"
         changed = dict.fromkeys(times, TIME_AS_TEXT) | dict.fromkeys(mixed, MIXED_AS_TEXT)
         return LoadedDataset(df, name, FORMAT_NAME, details, changed=changed)
+
+
+def _names(columns: Iterable[object]) -> list[str]:
+    """``columns`` as text, each one different. pandas numbers repeated names ("a", "a.1"), but
+    not those that only look the same: the number 2020 and the text "2020"."""
+    names: dict[str, None] = {}  # in order, and looked up fast
+    for column in columns:
+        name, i = str(column), 0
+        while name in names:
+            i += 1
+            name = f"{column}.{i}"
+        names[name] = None
+    return list(names)
 
 
 def _open(source: Source) -> pd.ExcelFile:

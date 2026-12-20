@@ -188,3 +188,20 @@ def test_drop_rows_in_drops_only_the_listed_values():
     out = ops.DropRowsIn("c", ("x",)).apply(df)["c"]
     assert out.isna().tolist() == [False, True, False]
     assert out.dropna().tolist() == ["a", "b"]
+
+
+@pytest.mark.parametrize("op", [">", ">=", "<", "<=", "between"])
+def test_values_moved_to_the_limit_meet_the_rule(op):
+    """ "Move to the limit" is only offered when the limit meets the rule.
+
+    Case: for ``x > 0``, -5 was moved to 0, which breaks the rule too, and shown as solved.
+    Affects: core/clean/ops.py (Check.clippable, Check.bounds, ClipWhere)
+    How: for each operator that has a limit, moves the values and checks the rule again.
+    """
+    check = ops.Check("x", op, (0, 10) if op == "between" else 5)
+    df = pd.DataFrame({"x": [-5, 0, 5, 10, 20]})
+    assert check.broken(df).any()
+    if check.clippable:
+        assert not check.broken(ops.ClipWhere(check).apply(df)).any()
+    else:
+        assert op in (">", "<")

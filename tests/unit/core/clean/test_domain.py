@@ -59,12 +59,21 @@ def test_typed_rule_is_read_for_the_column_type(row, expected):
         pytest.param(("height", ">", "1", None), "not a column", id="unknown-column"),
         pytest.param(("active", "==", "maybe", None), "not true or false", id="not-true-false"),
         pytest.param(("age", "pattern", r"\d+", None), "whole numbers", id="pattern-decimals"),
+        pytest.param(("age", "between", "120, 0", None), "lowest value first", id="upside-down"),
+        pytest.param(
+            ("start", "between", "2024-12-31, 2024-01-01", None),
+            "lowest value first",
+            id="dates-upside-down",
+        ),
+        pytest.param(("city", "in", " , ", None), "at least one value", id="empty-list"),
+        pytest.param(("age", "<", "nan", None), "finite", id="not-a-finite-number"),
     ],
 )
 def test_impossible_rule_is_refused_with_the_reason(row, message):
     """A rule that cannot be checked is refused before running, saying why.
 
-    Case: a rule that raises inside the engine, or silently never matches.
+    Case: a rule that raises inside the engine, silently never matches, or that no value can
+    meet: the whole column would be made missing by default.
     Affects: core/clean/domain.py (check_from_text, problems)
     How: reads each broken row and looks for the reason in the error.
     """

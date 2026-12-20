@@ -5,12 +5,13 @@ draw, and a reasonable first chart of each kind (``default_spec``).
 import datetime as dt
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 import pandas as pd
 from pandas.api import types as ptypes
 
-from litmetrics.core.measures import value_counts
+from litmetrics.core.measures import finite_values, value_counts
 from litmetrics.core.sampling import sample
 from litmetrics.core.schema import Schema, SemanticType, is_row_number
 from litmetrics.core.values import is_number
@@ -200,8 +201,8 @@ def _hint(
             name, semantic_type, offer=Values(tuple(counts.index)), distinct=len(counts),
             dominated=bool(counts.iloc[0] > _DOMINANT_SHARE * counts.sum()),
         )  # fmt: skip
-    # min / max skip missing values. Cheaper than ``nunique``, and needed anyway for the filter.
-    low, high = column.min(), column.max()
+    # Cheaper than ``nunique``, and needed anyway for the filter.
+    low, high = _ends(column)
     if pd.isna(low):
         return ColumnHint(name, semantic_type, _EMPTY)
     if low == high:
@@ -213,6 +214,16 @@ def _hint(
     return ColumnHint(
         name, semantic_type, "row number" if counts_rows else "", _numbers(column, low, high)
     )
+
+
+def _ends(column: pd.Series) -> tuple[Any, Any]:
+    """Lowest and highest value of ``column``, missing when it has none. Infinite numbers are not
+    looked at: no axis and no slider can reach them."""
+    low, high = column.min(), column.max()
+    if is_number(column) and pd.notna(low) and np.isinf([float(low), float(high)]).any():
+        finite = finite_values(column)
+        return (finite.min(), finite.max()) if finite.size else (np.nan, np.nan)
+    return low, high
 
 
 def _numbers(column: pd.Series, low: float, high: float) -> Numbers:
@@ -228,7 +239,7 @@ def _uncharted_offer(column: pd.Series, limits: HintLimits) -> FilterOffer | Non
     them, and the list only helps to pick; any value can be typed in.
     """
     if is_number(column):
-        low, high = column.min(), column.max()
+        low, high = _ends(column)
         return _numbers(column, low, high) if low < high else None
     counts = value_counts(sample(column, limits.filter_sample))
     if len(counts) < 2:

@@ -86,3 +86,21 @@ def test_cleaned_file_shows_what_the_cleaning_changed():
     # Numeric measures only for numeric columns.
     assert not table["city"].changes
     assert not np.isnan(table["price"].changes["mean"])
+
+
+def test_one_missing_id_is_not_a_large_change():
+    """An id column with one value missing in B is almost the same column.
+
+    Case: the gap makes pandas store B as floats: its ids were no longer ids for the schema, and
+    "1.0" is not "1", so identical columns had distance 1. Same for codes compared as text.
+    Affects: core/compare/structure.py (comparison_type), distances.py (shared_values),
+    side.py (KeptColumns.counts), core/values.py (as_integers)
+    How: 100 ids with one missing in B, and a number column that is text in A.
+    """
+    ids = pd.Series(range(1, 101))
+    codes = pd.Series([1, 2] * 50)
+    a = pd.DataFrame({"user_id": ids, "code": codes.astype("str").astype("category")})
+    b = pd.DataFrame({"user_id": ids.where(ids != 50), "code": codes.where(ids > 1)})
+    found = _compare_all(a, b)
+    assert found["user_id"].distance == pytest.approx(0.01)
+    assert found["code"].distance < 0.05

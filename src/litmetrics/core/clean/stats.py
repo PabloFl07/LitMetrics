@@ -60,6 +60,8 @@ class ColumnStats:
             their counts, most frequent first. What text detectors read, never the rows.
         min, max, mean, median, mad, skew, nonnegative_share: For numbers (None otherwise);
             ``min`` and ``max`` for dates too. ``mad`` is the median absolute deviation.
+            Infinite values count as present and distinct, but are not measured: one would
+            make the mean infinite. All None when there is no finite one.
     """
 
     name: str
@@ -132,18 +134,25 @@ def _number_stats(column: pd.Series, name: str, rows: int, missing: int) -> Colu
     values = np.sort(values[~np.isnan(values)])
     if values.size == 0:
         return ColumnStats(name, "number", rows, missing, 0, 0.0)
+    # Distinct and top share from the sorted values: runs of equal values, no hash table.
+    runs = run_lengths(values)
+    distinct, top_share = int(runs.size), float(runs.max() / values.size)
+    nonnegative_share = float((values >= 0).mean())
+    values = values[np.isfinite(values)]
+    if values.size == 0:
+        return ColumnStats(
+            name, "number", rows, missing, distinct, top_share, nonnegative_share=nonnegative_share
+        )
     median = float(np.median(values))
     mad = float(np.median(np.abs(values - median)))
     low, high = np.quantile(values, CENTER)
     center = values[(values >= low) & (values <= high)]
     skew = float(pd.Series(center).skew()) if center.size > 2 else 0.0
-    # Distinct and top share from the sorted values: runs of equal values, no hash table.
-    runs = run_lengths(values)
     return ColumnStats(
-        name, "number", rows, missing, int(runs.size), float(runs.max() / values.size),
+        name, "number", rows, missing, distinct, top_share,
         min=float(values[0]), max=float(values[-1]), mean=float(values.mean()), median=median,
         mad=mad, skew=0.0 if np.isnan(skew) else skew,
-        nonnegative_share=float((values >= 0).mean()),
+        nonnegative_share=nonnegative_share,
     )  # fmt: skip
 
 

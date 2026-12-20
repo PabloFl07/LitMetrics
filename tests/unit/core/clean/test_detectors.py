@@ -11,6 +11,7 @@ from litmetrics.core.clean.detectors import (
     date_range,
     future_dates,
     infrequent,
+    missing,
     outliers,
     spelling_variants,
     useless_columns,
@@ -75,6 +76,26 @@ def test_outlier_range_and_threshold_are_emphasized_as_written_in_the_reason():
     (found,) = outliers(df, StatsBook.of(df), Context())
     assert len(found.emphasis) == 3
     assert all(part in found.reason for part in found.emphasis)
+
+
+@pytest.mark.parametrize("scale", [1e-9, 1e-3, 1.0, 1e6], ids=["nano", "milli", "one", "mega"])
+def test_outliers_and_fills_do_not_depend_on_the_unit(scale):
+    """The same data in meters or in kilometers has the same outliers and the same mean.
+
+    Case: limits rounded to 2 decimals: a column around 0.012 had the range "0.01 to 0.01", and
+    every value was an outlier. A mean rounded to 6 decimals filled a tiny column with 0.
+    Affects: core/clean/detectors/outliers.py (outliers), structure.py (missing),
+    core/measures.py (rounded)
+    How: 200 values around 12 with one of 30 and a gap, multiplied by each scale.
+    """
+    values = [12 + ((i * 37) % 200) / 100 for i in range(200)] + [30.0, None]
+    df = pd.DataFrame({"x": pd.Series(values) * scale})
+    stats = StatsBook.of(df)
+    (far,) = outliers(df, stats, Context())
+    assert far.affected == 1
+    (gap,) = missing(df, stats, Context())
+    fill = gap.choice(Action.FILL_MEAN).op.value
+    assert fill == pytest.approx(df["x"].mean(), rel=1e-4)
 
 
 # 1-5 scale: too few distinct values for the median and MAD.

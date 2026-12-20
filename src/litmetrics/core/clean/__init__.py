@@ -13,6 +13,7 @@ Modules, from the bottom up:
     checkpoints.py  chained state keys, and the store of states and findings
     steps.py        ``Step``: one finding of a run and what was done about it
     engine.py       ``Cleaner.run``: stages, decisions (user > rules > default), limits
+    result.py       the result of a run as a dataset, to use or export
     report.py       report of a run as JSON, Markdown and HTML
     history.py      reports kept to look at again
 

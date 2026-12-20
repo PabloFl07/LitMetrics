@@ -15,6 +15,7 @@ from litmetrics.core.compare.structure import ValueKind
 from litmetrics.core.sampling import sample_array
 from litmetrics.core.schema import Schema
 from litmetrics.core.store import BoundedStore
+from litmetrics.core.values import as_integers, is_number
 
 
 class KeptColumns:
@@ -46,7 +47,10 @@ class KeptColumns:
     def counts(self, df: pd.DataFrame, name: str) -> pd.Series:
         """See ``Side.counts``."""
         if (kept := self._counts.get(name)) is None:
-            kept = measures.value_counts(df[name])
+            column = df[name]
+            if is_number(column):  # 1, not 1.0, also when the column has missing values
+                column = as_integers(column.dropna())
+            kept = measures.value_counts(column)
             # An id compared as text (its type changed) has as many values as rows.
             if len(kept) <= self.sample_rows:
                 self._counts.put(name, kept)

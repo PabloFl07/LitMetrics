@@ -97,6 +97,31 @@ def are_codes(texts: pd.Series) -> bool:
     return bool(code.mean() > 0.5)
 
 
+def is_whole(column: pd.Series) -> bool:
+    """Whether ``column`` holds only whole numbers, stored as integers or not: a missing value
+    makes pandas store integers as floats."""
+    if ptypes.is_integer_dtype(column):
+        return True
+    if not ptypes.is_float_dtype(column):
+        return False
+    values = column.to_numpy(dtype="float64", na_value=np.nan)
+    # A few values first: they dismiss almost every column of measures.
+    return all(np.all((v == np.trunc(v)) | np.isnan(v)) for v in (values[:1_000], values))
+
+
+def as_integers(present: pd.Series) -> pd.Series:
+    """``present``, without missing values, as ``int64`` if it holds whole numbers; else as it is.
+
+    So a column gives the same values, also as text ("1", not "1.0"), whether another row of it
+    is missing or not.
+    """
+    if not is_number(present) or not is_whole(present):
+        return present
+    if len(present) and not -(2**63) <= float(present.min()) <= float(present.max()) < 2**63:
+        return present
+    return present.astype("int64")
+
+
 def codes_and_uniques(column: pd.Series) -> tuple[np.ndarray, pd.Series]:
     """Integer code of each row (-1 = missing) and the distinct texts the codes point to.
 

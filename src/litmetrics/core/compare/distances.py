@@ -9,6 +9,8 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from litmetrics.core.values import as_integers
+
 
 @dataclass(frozen=True)
 class KsResult:
@@ -88,9 +90,11 @@ def shared_values(a: pd.Series, b: pd.Series) -> SharedValues:
     """Distinct non-missing values of ``a`` and ``b``, and how many are in both.
 
     Values are compared as text when the two columns are stored differently (ids read as
-    numbers in one file and as text in the other).
+    numbers in one file and as text in the other). Whole numbers are integers also when a missing
+    value made them floats: 1 and 1.0 are one id.
     """
-    distinct_a, distinct_b = pd.unique(a.dropna()), pd.unique(b.dropna())
+    a, b = as_integers(a.dropna()), as_integers(b.dropna())
+    distinct_a, distinct_b = pd.unique(a), pd.unique(b)
     if a.dtype != b.dtype:
         distinct_a, distinct_b = distinct_a.astype(str), distinct_b.astype(str)
     shared = int(pd.Index(distinct_a).isin(distinct_b).sum())

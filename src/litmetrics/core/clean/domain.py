@@ -11,6 +11,7 @@ move the value to the limit, or only report). Text is compared without its case,
 ``pattern`` (``ops.Check``).
 """
 
+import math
 import re
 from collections.abc import Iterable
 from typing import Any
@@ -65,18 +66,35 @@ def check_value(op: Any, value: Any) -> Scalar | tuple[Scalar, ...]:
     Also the value of a ruleset condition on each value of a finding, which is no column rule.
 
     Raises:
-        DomainError: An unknown operator, a value of the wrong shape for it, or a pattern that
-            is not a regular expression.
+        DomainError: An unknown operator, a value of the wrong shape for it, one no value can
+            meet (an empty list, a range upside down, NaN) or a pattern that is not a regular
+            expression.
     """
     check_operator(op)
     value = tuple(value) if isinstance(value, list) else value
     if op == "between" and not (isinstance(value, tuple) and len(value) == 2):
         raise DomainError("'between' needs two values: [low, high].")
-    if op in ("in", "not_in") and not isinstance(value, tuple):
-        raise DomainError(f"'{op}' needs a list of values.")
+    if op in ("in", "not_in") and not (isinstance(value, tuple) and value):
+        raise DomainError(f"'{op}' needs a list with at least one value.")
+    values = value if isinstance(value, tuple) else (value,)
+    if any(isinstance(v, float) and not math.isfinite(v) for v in values):
+        raise DomainError(f"'{op}' needs finite numbers.")
+    if op == "between" and _upside_down(*values):
+        low, high = map(_shown, values)
+        raise DomainError(f"'between' takes the lowest value first: {high}, {low}.")
     if op == "pattern":
         _check_pattern(value)
     return value
+
+
+def _upside_down(low: Any, high: Any) -> bool:
+    """Whether ``low`` is over ``high``: two numbers, or two dates as text."""
+    if isinstance(low, str) and isinstance(high, str):
+        try:
+            return pd.Timestamp(low) > pd.Timestamp(high)
+        except ValueError:  # not dates: ``problems`` says it for the column
+            return False
+    return isinstance(low, int | float) and isinstance(high, int | float) and low > high
 
 
 def _check_pattern(pattern: Any) -> None:

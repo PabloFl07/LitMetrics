@@ -9,6 +9,7 @@ from litmetrics.core.clean import ops
 from litmetrics.core.clean.findings import EXAMPLES, Choice, Context, Finding, quoted
 from litmetrics.core.clean.stats import StatsBook
 from litmetrics.core.clean.vocabulary import Action, Kind
+from litmetrics.core.measures import finite_values, rounded
 from litmetrics.core.quality import duplicated_rows, is_constant
 
 
@@ -48,8 +49,8 @@ def missing(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Finding]:
             continue
         choices = []
         if s.kind == "number" and s.mean is not None and s.median is not None:
-            whole = bool(np.all(np.mod(df[s.name].dropna().to_numpy(dtype="float64"), 1) == 0))
-            mean = round(s.mean) if whole else round(s.mean, 6)
+            whole = bool(np.all(np.mod(finite_values(df[s.name]), 1) == 0))
+            mean = round(s.mean) if whole else rounded(s.mean, s.mean, decimals=6, digits=6)
             median = round(s.median) if whole else s.median
             choices += [
                 Choice(Action.FILL_MEAN, f"Fill with the mean ({quoted(float(mean))})",

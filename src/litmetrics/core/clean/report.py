@@ -6,6 +6,7 @@ values, so it is never applied to another dataset (that is what rulesets are for
 """
 
 import json
+import math
 from typing import Any
 
 from litmetrics.core import rendering
@@ -13,14 +14,15 @@ from litmetrics.core.clean.engine import CleanRun
 from litmetrics.core.clean.stats import ColumnStats
 from litmetrics.core.clean.steps import Step
 from litmetrics.core.clean.vocabulary import Status
+from litmetrics.core.measures import rounded
 
 
 def _plain(value: object) -> Any:
-    """A JSON value: numbers as numbers, dates and anything else as text."""
+    """A JSON value: numbers as numbers; dates, infinity (JSON has none) and the rest as text."""
     if value is None or isinstance(value, bool | int | str):
         return value
-    if isinstance(value, float):
-        return round(value, 6)
+    if isinstance(value, float) and math.isfinite(value):
+        return rounded(value, value, decimals=6, digits=6)
     return str(value)
 
 

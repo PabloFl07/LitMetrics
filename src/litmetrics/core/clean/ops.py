@@ -146,8 +146,9 @@ class Check:
 
     @property
     def clippable(self) -> bool:
-        """Whether a breaking value has a nearest allowed value (a bound to move it to)."""
-        return self.op in (">", ">=", "<", "<=", "between")
+        """Whether a breaking value has a nearest allowed value (a bound to move it to). Not for
+        ``>`` and ``<``: the bound itself breaks them."""
+        return self.op in (">=", "<=", "between")
 
     @property
     def texts(self) -> frozenset[str]:
@@ -203,14 +204,15 @@ class Check:
         return vals.spread(text, lambda u: u.str.fullmatch(pattern).astype("boolean"))
 
     def bounds(self, df: pd.DataFrame) -> tuple[Any, Any]:
-        """The (low, high) a breaking value is clipped to; one of them may be None."""
+        """The (low, high) a breaking value is clipped to; one of them may be None. Only for a
+        ``clippable`` check."""
         column = df[self.column]
         if self.op == "between":
             low, high = self.value  # type: ignore[misc]
             return _as_column_type(column, low), _as_column_type(column, high)
         other = self.other
         bound = df[other] if other is not None else _as_column_type(column, self.value)  # type: ignore[arg-type]
-        return (bound, None) if self.op in (">", ">=") else (None, bound)
+        return (bound, None) if self.op == ">=" else (None, bound)
 
 
 def _compare(column: pd.Series, op: str, other: Any) -> pd.Series:
@@ -245,8 +247,9 @@ class Op:
         raise NotImplementedError
 
     def rows(self, df: pd.DataFrame) -> pd.Series:  # pragma: no cover (abstract)
-        """True on the rows the operation changes or drops. Only operations on the values of
-        one column have it: those a ruleset rule on each value can narrow (``Where``)."""
+        """True on the rows the operation changes or drops. Only for operations that drop rows
+        and those on the values of one column, which a ruleset rule on each value can narrow
+        (``Where``)."""
         raise NotImplementedError
 
     def columns(self) -> tuple[str, ...]:
@@ -520,7 +523,10 @@ class DropRowsMissing(Op):
     drops_rows: ClassVar[bool] = True
 
     def apply(self, df: pd.DataFrame) -> pd.DataFrame:
-        return _keep_rows(df, df[self.column].notna())
+        return _keep_rows(df, ~self.rows(df))
+
+    def rows(self, df: pd.DataFrame) -> pd.Series:
+        return df[self.column].isna()
 
 
 @dataclass(frozen=True)
@@ -530,7 +536,10 @@ class DropDuplicates(Op):
     drops_rows: ClassVar[bool] = True
 
     def apply(self, df: pd.DataFrame) -> pd.DataFrame:
-        return _keep_rows(df, ~quality.duplicated_rows(df))
+        return _keep_rows(df, ~self.rows(df))
+
+    def rows(self, df: pd.DataFrame) -> pd.Series:
+        return pd.Series(quality.duplicated_rows(df), index=df.index)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -562,7 +571,10 @@ class DropRowsWhere(Op):
     drops_rows: ClassVar[bool] = True
 
     def apply(self, df: pd.DataFrame) -> pd.DataFrame:
-        return _keep_rows(df, ~self.check.broken(df))
+        return _keep_rows(df, ~self.rows(df))
+
+    def rows(self, df: pd.DataFrame) -> pd.Series:
+        return self.check.broken(df)
 
 
 @dataclass(frozen=True)

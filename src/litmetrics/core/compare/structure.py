@@ -67,9 +67,14 @@ def compare_structure(schema_a: Schema, schema_b: Schema) -> Structure:
 def comparison_type(type_a: SemanticType, type_b: SemanticType) -> SemanticType:
     """Type a common column is compared as: its type if both sides agree, else categorical.
 
+    Ids that are numbers on one side are compared as ids: a missing or a repeated value is
+    enough for a column of integers not to look like one (``schema.infer_semantic_type``).
+
     A column whose type changed ("yes" / "no" written as 1 / 0) holds other values: compared
     as text categories, the change shows as a large distance.
     """
+    if {type_a, type_b} == {SemanticType.IDENTIFIER, SemanticType.NUMERIC}:
+        return SemanticType.IDENTIFIER
     return type_a if type_a is type_b else SemanticType.CATEGORICAL
 
 

@@ -113,7 +113,7 @@ def test_exporting_the_clean_dataset_keeps_the_original_active():
 
     Case: the dialog failing on a dataset that is not the active one (it used to read the
     active dataset from the session), or exporting switching the active dataset.
-    Affects: ui/pages/clean/page.py (_actions, _clean_dataset), ui/export_dialog.py (export_dialog)
+    Affects: ui/pages/clean/page.py (_actions), ui/export_dialog.py (export_dialog)
     How: clicks the button and checks the dialog's download and the active dataset. The file
     name and bytes are not checked: AppTest defers them to the click in the browser.
     """

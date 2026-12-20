@@ -11,6 +11,7 @@ Counts read every row. ``sample_*`` functions take the non-missing values first 
 (R-P2): a sample of the rows of a sparse column could keep one value or none.
 """
 
+import math
 from collections.abc import Iterable
 
 import numpy as np
@@ -24,6 +25,14 @@ def finite_values(series: pd.Series) -> np.ndarray:
     """Finite, non-missing values of a numeric column, as a ``float64`` array."""
     values = series.to_numpy(dtype="float64", na_value=np.nan)
     return values[np.isfinite(values)]
+
+
+def rounded(value: float, scale: float, decimals: int, digits: int) -> float:
+    """``value`` with ``decimals`` decimals, or as many more as ``digits`` significant digits of
+    ``scale`` need: two decimals are enough for a price and nothing for a column around 0.01."""
+    if scale and math.isfinite(scale):
+        decimals = max(decimals, digits - 1 - math.floor(math.log10(abs(scale))))
+    return round(value, decimals)
 
 
 def numeric_sample(series: pd.Series, n: int) -> np.ndarray:

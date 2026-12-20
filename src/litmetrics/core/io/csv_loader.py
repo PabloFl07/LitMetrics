@@ -32,7 +32,7 @@ from pandas.api import types as ptypes
 
 from litmetrics.core.io.base import LoadedDataset, ReadError, Source
 from litmetrics.core.parallel import map_columns
-from litmetrics.core.values import EXACT_DIGITS, are_codes
+from litmetrics.core.values import EXACT_DIGITS, are_codes, is_whole
 
 # Name of the format, shown to the user.
 FORMAT_NAME = "CSV"
@@ -189,7 +189,7 @@ def _restore_codes(
     Only columns of whole numbers can be codes, and only those that lost something are read
     again: integers too long for a float, and all of them if the file has any leading zero.
     """
-    whole = [i for i in range(df.shape[1]) if _is_whole(df.iloc[:, i])]
+    whole = [i for i in range(df.shape[1]) if is_whole(df.iloc[:, i])]
     if whole and not _has_leading_zeros(data, options):
         whole = [i for i in whole if _is_rounded(df.iloc[:, i])]
     if not whole:
@@ -203,17 +203,6 @@ def _restore_codes(
         if are_codes(pd.Series(text[name].dropna().unique(), dtype="str")):
             df.isetitem(at, text[name])
     return df
-
-
-def _is_whole(column: pd.Series) -> bool:
-    """Whether ``column`` holds only whole numbers (a missing value makes them floats)."""
-    if ptypes.is_integer_dtype(column):
-        return True
-    if not ptypes.is_float_dtype(column):
-        return False
-    values = column.to_numpy()
-    # A few values first: they dismiss almost every column of measures.
-    return all(np.all((v == np.trunc(v)) | np.isnan(v)) for v in (values[:1_000], values))
 
 
 def _is_rounded(column: pd.Series) -> bool:

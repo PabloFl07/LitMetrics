@@ -16,6 +16,7 @@ from fixtures.rulesets import ruleset as ruleset_data
 
 from litmetrics.core.clean import Check, Cleaner, replay, report
 from litmetrics.core.clean.checkpoints import Checkpoints
+from litmetrics.core.clean.result import clean_dataset
 from litmetrics.core.clean.ruleset import built_in_ruleset, ruleset_of
 from litmetrics.core.clean.steps import (
     found_if_on,
@@ -26,7 +27,8 @@ from litmetrics.core.clean.steps import (
 from litmetrics.core.clean.vocabulary import Action, DecidedBy, Status
 from litmetrics.core.io import formats
 from litmetrics.core.io.base import LoadedDataset, Source
-from litmetrics.core.schema import SemanticType, prepare_cleaned, prepare_dataset
+from litmetrics.core.io.export import unparsed_report
+from litmetrics.core.schema import SemanticType, prepare_dataset
 
 # The fill rules (``fixtures/rulesets.py``) as a parsed ruleset.
 FILL = ruleset_of(ruleset_data(rules=list(FILL_RULES)))
@@ -393,7 +395,7 @@ def test_clean_dataset_has_the_values_of_its_run():
 
     Case: typing the result again turned a column left as text into numbers, and its values
     that were not numbers became missing: the dataset used was not the one exported.
-    Affects: core/schema.py (prepare_cleaned), ui/pages/clean/page.py (_clean_dataset)
+    Affects: core/schema.py (prepare_cleaned), core/clean/result.py (clean_dataset)
     How: cleans a table whose columns reach 95% of numbers or dates only once "unknown" is made
     missing. Those with other words keep them; the one where all are dates becomes dates.
     """
@@ -404,12 +406,78 @@ def test_clean_dataset_has_the_values_of_its_run():
         "mostly_dates": [*days[:177], "soon", "later", "never", *gaps],
         "dates": days + gaps,
     })  # fmt: skip
-    run = Cleaner(_loaded(table).df, "t").run(today=dirty.TODAY)
-    clean, schema = prepare_cleaned(LoadedDataset(run.df, "t", "SQLite"))
+    loaded = _loaded(table)
+    run = Cleaner(loaded.df, "t").run(today=dirty.TODAY)
+    clean, schema = clean_dataset(run, loaded)
     assert clean.df.isna().sum().to_dict() == run.df.isna().sum().to_dict()
     assert {"abc", "12x"} <= set(clean.df["amount"])
     assert {"soon", "later"} <= set(clean.df["mostly_dates"])
     assert schema.type_of("dates") is SemanticType.DATETIME
+
+
+def test_clean_dataset_still_warns_of_values_that_could_not_be_read():
+    """The clean dataset lists the unread values that are still empty, by their new row.
+
+    Case: exporting it gave no warning of values lost when loading; or it listed values in
+    rows that were dropped, or the rows of the original file.
+    Affects: core/clean/result.py (_still_unread, _origins), core/clean/ops.py (Op.rows),
+    core/io/export.py (unparsed_report)
+    How: 60 amounts with two words, in rows 11 and 41, in a column whose name has a space at
+    the end. Rows 1 and 2 are equal (row 2 is dropped) and so is dropped row 41, whose date
+    breaks a column rule. Then the gaps are filled: nothing is left to warn of.
+    """
+    amounts = [str(i) for i in range(60)]
+    amounts[10], amounts[40], amounts[1] = "ten", "forty", amounts[0]
+    days = pd.Series(pd.date_range("2024-01-01", periods=60)).dt.strftime("%Y-%m-%d")
+    days[1], days[40] = days[0], "2019-05-05"
+    loaded = _loaded(pd.DataFrame({"amount ": amounts, "day": days}))
+    assert loaded.unparsed["amount "] == 2
+    rule = Check("day", ">=", "2020-01-01")
+    decisions = {f"domain/day/{rule.text}": "drop_rows"}
+    cleaner = Cleaner(loaded.df, "t")
+    run = cleaner.run(domain=(rule,), decisions=decisions, today=dirty.TODAY)
+    clean, _ = clean_dataset(run, loaded)
+    assert len(clean.df) == 58
+    (line,) = unparsed_report(clean).to_dict("records")
+    assert (line["row"], line["column"], line["value"]) == (10, "amount", "ten")
+    assert pd.isna(clean.df["amount"].iloc[line["row"] - 1])
+    filled = cleaner.run(decisions={"missing/amount ": "fill_median"}, today=dirty.TODAY)
+    assert unparsed_report(clean_dataset(filled, loaded)[0]).empty
+
+
+def test_duplicates_made_by_dropping_a_column_say_so():
+    """Rows that become equal when a column is dropped are "affected by" that step.
+
+    Case: the engine took dropping a column as changing nothing a duplicate depends on.
+    Affects: core/clean/engine.py (affects, _influences)
+    How: two rows differ only in a constant column with a gap, which the user drops.
+    """
+    df = pd.DataFrame({"a": [1, 1, 2, 3], "tick": ["x", None, "x", "x"]})
+    run = Cleaner(df, "t").run(decisions={"useless/tick": "drop_column"}, today=dirty.TODAY)
+    assert _step(run, "duplicates").finding.affected == 1
+    assert _affected_by(run, "duplicates") == ["useless/tick"]
+
+
+def test_infinite_values_never_reach_the_other_rows():
+    """A column with infinite values is filled with finite ones and its report is valid JSON.
+
+    Case: the mean of a column with ``inf`` is ``inf``: every gap was filled with it, and the
+    JSON report had ``Infinity``, which is not JSON.
+    Affects: core/clean/stats.py (_number_stats), core/clean/detectors/ (missing, outliers),
+    core/clean/report.py (_plain)
+    How: fills the gaps with the mean, checks that ``inf`` is found as an outlier, and reads the
+    report of it and of a column that is all ``inf`` refusing constants.
+    """
+    inf = float("inf")
+    df = pd.DataFrame({"x": [1.5, 2.5, inf, None, 3.5] * 5, "all": [inf] * 25, "k": range(25)})
+    run = Cleaner(df, "t").run(decisions={"missing/x": "fill_mean"}, today=dirty.TODAY)
+    assert run.df["x"].iloc[3] == 2.5
+    assert _step(run, "outliers/x").finding.affected == 5
+
+    def refuse(constant: str) -> None:
+        raise AssertionError(f"{constant} is not JSON")
+
+    json.loads(report.render_json(report.build(run)), parse_constant=refuse)
 
 
 @pytest.mark.parametrize(
