@@ -130,9 +130,9 @@ def run_profile(
     if inspect:
         if chart is not None:
             st.session_state[state.widget_key("inspect_numeric_chart")] = chart
-        columns_tab = importlib.import_module("litmetrics.ui.pages.profile.columns_tab")
+        inspector = importlib.import_module("litmetrics.ui.pages.profile.inspector")
         shared = importlib.import_module("litmetrics.ui.pages.profile.shared")
-        columns_tab._inspector(shared.active(), inspect)
+        inspector.inspector(shared.active(), inspect)
         return
     st.session_state[state.widget_key("profile_tab")] = tab
     if view is not None:

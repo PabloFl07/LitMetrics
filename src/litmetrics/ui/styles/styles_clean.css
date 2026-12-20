@@ -91,7 +91,7 @@
   color: var(--lm-accent-text);
 }
 
-/* A rule card is one sentence (core/clean/phrasing.py) in the body font: the words around it
+/* A rule card is one sentence (ui/phrasing.py) in the body font: the words around it
  * muted, its verb and values (bold in the Markdown) in the text color. */
 [class*="st-key-clean_general_rule_"],
 [class*="st-key-clean_column_rule_"] {

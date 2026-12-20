@@ -6,26 +6,13 @@ values, so it is never applied to another dataset (that is what rulesets are for
 """
 
 import json
-from functools import cache
 from typing import Any
 
-from jinja2 import Environment, FileSystemLoader, StrictUndefined
-
-from litmetrics.core import report as quality_report
-from litmetrics.core.clean.engine import APPLIED, LEFT, OFF, PENDING, UNCHECKED, CleanRun, Step
+from litmetrics.core import rendering
+from litmetrics.core.clean.engine import CleanRun
 from litmetrics.core.clean.stats import ColumnStats
-
-
-@cache
-def _html_environment() -> Environment:
-    """Templates of the package with HTML autoescape: names and values are escaped."""
-    return Environment(
-        loader=FileSystemLoader(quality_report.TEMPLATES),
-        autoescape=True,
-        trim_blocks=True,
-        lstrip_blocks=True,
-        undefined=StrictUndefined,
-    )
+from litmetrics.core.clean.steps import Step
+from litmetrics.core.clean.vocabulary import Status
 
 
 def _plain(value: object) -> Any:
@@ -52,7 +39,7 @@ def _column(stats: ColumnStats | None) -> dict[str, Any] | None:
 
 
 def build(run: CleanRun) -> dict[str, Any]:
-    """The report as plain data (what ``to_json`` writes and the templates read)."""
+    """The report as plain data (what ``render_json`` writes and the templates read)."""
     names = list(run.before) + [n for n in run.after if n not in run.before]
     rows_before = next(iter(run.before.values())).rows if run.before else 0
     applied = [s for s in run.steps if s.applied]
@@ -102,32 +89,20 @@ def build(run: CleanRun) -> dict[str, Any]:
 
 def _label(step: Step) -> str:
     """What was done, for the report: the action applied, or why nothing was."""
-    if step.status == APPLIED:
+    if step.status == Status.APPLIED:
         choice = step.finding.choice(step.action)
         return choice.label if choice is not None else step.action
     other = {
-        LEFT: "Left as it is",
-        PENDING: "Nothing: not decided",
-        OFF: "Nothing: rule turned off",
-        UNCHECKED: "Not checked",
+        Status.LEFT: "Left as it is",
+        Status.PENDING: "Nothing: not decided",
+        Status.OFF: "Nothing: rule turned off",
+        Status.UNCHECKED: "Not checked",
     }
     if step.status in other:
         return other[step.status]
     choice = step.finding.choice(step.chosen)
     label = choice.label if choice is not None else step.chosen
     return f"Not applied ({label})"
-
-
-def to_json(run: CleanRun) -> str:
-    return render_json(build(run))
-
-
-def to_markdown(run: CleanRun) -> str:
-    return render_markdown(build(run))
-
-
-def to_html(run: CleanRun) -> str:
-    return render_html(build(run))
 
 
 # From the report's data (``build``): what a saved report (``history``) is rendered from, so
@@ -140,10 +115,10 @@ def render_json(data: dict[str, Any]) -> str:
 
 def render_markdown(data: dict[str, Any]) -> str:
     """The report as Markdown, with the filters of the data quality report (``code``...)."""
-    env = quality_report.markdown_environment()
+    env = rendering.markdown_environment()
     return env.get_template("clean_report.md.j2").render(report=data)
 
 
 def render_html(data: dict[str, Any]) -> str:
     """The report as a standalone HTML page."""
-    return _html_environment().get_template("clean_report.html.j2").render(report=data)
+    return rendering.html_environment().get_template("clean_report.html.j2").render(report=data)

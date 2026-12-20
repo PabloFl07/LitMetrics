@@ -11,18 +11,19 @@ move the value to the limit, or only report). Text is compared without its case,
 ``pattern`` (``ops.Check``).
 """
 
+import re
 from collections.abc import Iterable
 from typing import Any
 
 import pandas as pd
 from pandas.api import types as ptypes
 
-from litmetrics.core.clean import values as vals
-from litmetrics.core.clean.ops import CHECK_OPS, COMPARISONS, Check
+from litmetrics.core import values as vals
+from litmetrics.core.clean.ops import CHECK_OPS, COMPARISONS, Check, Scalar
+from litmetrics.core.quality import FALSE_WORDS, TRUE_WORDS
 
-# How true and false may be typed for a true/false column.
-_TRUE = ("true", "yes", "si", "sí", "1")
-_FALSE = ("false", "no", "0")
+# Keys of a column rule in its JSON form.
+_KEYS = ("column", "op", "value", "other")
 
 
 class DomainError(ValueError):
@@ -30,24 +31,61 @@ class DomainError(ValueError):
 
 
 def check_of(data: dict[str, Any]) -> Check:
-    """A ``Check`` from its dict form (``to_dict``). Lists become tuples.
+    """A column rule from its dict form (``to_dict``), whoever wrote it: a file, the editor.
 
     Raises:
-        DomainError: An unknown operator, or a value of the wrong shape for it.
+        DomainError: An unknown key or operator, no column, or a value of the wrong shape.
     """
+    if unknown := set(data) - set(_KEYS):
+        raise DomainError(f"unknown keys {', '.join(sorted(unknown))}.")
+    if "column" not in data:
+        raise DomainError("missing column.")
+    other = data.get("other")
+    for key in ("column", "other"):
+        if data.get(key) is not None and not (isinstance(data[key], str) and data[key]):
+            raise DomainError(f"{key} must be the name of a column.")
     op = data.get("op")
+    if other is not None:
+        if op in CHECK_OPS and op not in COMPARISONS:
+            raise DomainError(f"'{op}' cannot compare two columns; use {', '.join(COMPARISONS)}.")
+        check_operator(op)
+        return Check(data["column"], op, None, other)
+    return Check(data["column"], op, check_value(op, data.get("value")))
+
+
+def check_operator(op: Any) -> None:
+    """Raise ``DomainError`` if ``op`` is not an operator of a rule (``CHECK_OPS``)."""
     if op not in CHECK_OPS:
         raise DomainError(f"Unknown operator '{op}' ({', '.join(CHECK_OPS)}).")
-    value = data.get("value")
+
+
+def check_value(op: Any, value: Any) -> Scalar | tuple[Scalar, ...]:
+    """``value`` as ``Check`` holds it for operator ``op``: lists become tuples.
+
+    Also the value of a ruleset condition on each value of a finding, which is no column rule.
+
+    Raises:
+        DomainError: An unknown operator, a value of the wrong shape for it, or a pattern that
+            is not a regular expression.
+    """
+    check_operator(op)
     value = tuple(value) if isinstance(value, list) else value
-    other = data.get("other")
-    if other is not None and op not in COMPARISONS:
-        raise DomainError(f"'{op}' cannot compare two columns; use {', '.join(COMPARISONS)}.")
-    if other is None and op == "between" and not (isinstance(value, tuple) and len(value) == 2):
+    if op == "between" and not (isinstance(value, tuple) and len(value) == 2):
         raise DomainError("'between' needs two values: [low, high].")
-    if other is None and op in ("in", "not_in") and not isinstance(value, tuple):
+    if op in ("in", "not_in") and not isinstance(value, tuple):
         raise DomainError(f"'{op}' needs a list of values.")
-    return Check(str(data["column"]), op, value, other)
+    if op == "pattern":
+        _check_pattern(value)
+    return value
+
+
+def _check_pattern(pattern: Any) -> None:
+    if not isinstance(pattern, str):
+        raise DomainError("pattern needs a regular expression as text.")
+    try:
+        re.compile(pattern)
+    except re.error as error:
+        raise DomainError(f"'{pattern}' is not a valid pattern ({error}).") from error
 
 
 def to_dict(check: Check) -> dict[str, Any]:
@@ -183,9 +221,9 @@ def _reader(column: pd.Series, op: str) -> Any:
     def read(text: str) -> Any:
         if ptypes.is_bool_dtype(column):
             folded = text.strip().casefold()
-            if folded not in _TRUE + _FALSE:
+            if folded not in TRUE_WORDS + FALSE_WORDS:
                 raise DomainError(f"'{text}' is not true or false.") from None
-            return folded in _TRUE
+            return folded in TRUE_WORDS
         if vals.is_number(column):
             try:
                 return float(text)

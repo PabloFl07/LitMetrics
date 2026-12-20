@@ -1,7 +1,7 @@
 """Draws ECharts charts with the look of the page. The only module that imports
 ``streamlit_echarts``.
 
-Pages build the option with ``ui/charts.py`` (colors from ``theme.chart_colors()``) and draw it
+Pages build the option with ``ui/charts/`` (colors from ``theme.chart_colors()``) and draw it
 with ``show``. ``show`` lays the shared look underneath (series palette, font, transparent
 background), turns the ``charts.Js`` functions into ``JsCode`` and keeps the ``"streamlit"``
 theme of ``st_echarts``, which follows light / dark mode for text, axes and tooltips in the

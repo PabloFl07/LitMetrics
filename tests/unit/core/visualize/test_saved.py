@@ -111,7 +111,8 @@ def test_fitting_keeps_a_filter_on_a_column_the_chart_never_draws(chart_dataset)
     """A saved filter on free text or a row number is kept: those columns can filter.
 
     Case: a loaded configuration drops a filter on ``city`` because ``city`` is no axis.
-    Affects: core/visualize/saved.py (fit_to_dataset, ColumnHints.filter_type)
+    Affects: core/visualize/saved.py (fit_to_dataset), core/visualize/hints.py
+    (ColumnHints.accepts)
     How: fits a bar chart filtered by ``city`` values and a ``row`` range.
     """
     df, hints = chart_dataset
@@ -136,3 +137,49 @@ def test_fitting_says_a_column_is_skipped_not_missing(chart_dataset):
         "X axis: 'plan' is skipped (Skip columns).",
         "Filter: 'plan' is skipped (Skip columns).",
     )
+
+
+def test_a_chart_file_round_trips():
+    """The file of a chart reads back as the same chart.
+
+    Case: the data or the style of the file is written under a name the reader ignores, and the
+    chart loads with its defaults.
+    Affects: core/visualize/saved.py (chart_json, parse_chart)
+    How: writes a line chart with a style of its own and reads the text.
+    """
+    spec = viz.DataSpec(K.LINE, x="date", value="b", agg=viz.Agg.MEAN)
+    style = viz.StyleSpec(title="Sales", area=True, size="large")
+    assert viz.parse_chart(viz.chart_json(spec, style)) == (spec, style)
+
+
+def test_a_chart_file_without_version_is_read_as_the_first():
+    """Files whose version is missing are still read: it was written but never checked.
+
+    Case: reading the version starts refusing files that loaded before.
+    Affects: core/visualize/saved.py (parse_chart), core/jsondata.py (at_version)
+    How: reads a file with only its data.
+    """
+    spec, style = viz.parse_chart('{"data": {"kind": "pie", "x": "plan"}}')
+    assert (spec.kind, spec.x, style) == (K.PIE, "plan", viz.StyleSpec())
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        pytest.param('{"version": 2, "data": {"kind": "bar"}}', "newer litmetrics", id="newer"),
+        pytest.param('{"version": "1", "data": {"kind": "bar"}}', "version must", id="text"),
+        pytest.param("[1, 2]", "not a chart configuration", id="not-an-object"),
+        pytest.param("{", "Expecting", id="not-json"),
+        pytest.param(b"\xff\xfe\x00", "decode|utf", id="not-text"),
+    ],
+)
+def test_a_file_that_is_not_a_chart_is_refused(text, message):
+    """A file this version cannot read raises ``ValueError``, saying why.
+
+    Case: a file from a newer litmetrics is half read, its new options lost without a word; or
+    a file that is not text raises something the page does not catch.
+    Affects: core/visualize/saved.py (parse_chart), core/jsondata.py (at_version)
+    How: reads each text and checks the message.
+    """
+    with pytest.raises(ValueError, match=message):
+        viz.parse_chart(text)

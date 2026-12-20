@@ -141,7 +141,7 @@ def test_a_bad_file_does_not_lose_the_dataset_being_used(app: Page, tmp_path):
 
     Case: a read error replaces the active dataset with nothing, or crashes the page, and the
     user has to find and upload the good file again.
-    Affects: ui/pages/load.py (_load), ui/reading.py, ui/state.py, core/io/csv_loader.py
+    Affects: ui/pages/load.py (_load), ui/reading.py, ui/state/, core/io/csv_loader.py
     How: uploads ``PEOPLE_CSV`` then ``EMPTY_CSV``, reads the error, the metrics and Profile.
     """
     page = app
@@ -167,7 +167,7 @@ def test_analyst_goes_back_to_an_earlier_file_without_uploading_it(app: Page, tm
 
     Case: the list of datasets in memory is not shared with the sidebar, or picking one does
     not change what the page shows.
-    Affects: ui/sidebar.py (_dataset_switcher), ui/cache.py, core/io/library.py,
+    Affects: ui/sidebar.py (_dataset_switcher), ui/cache.py, core/library.py,
     ui/pages/profile/page.py
     How: uploads ``CSV_A`` and ``CSV_B``, switches to ``first.csv`` on Profile.
     """
@@ -194,7 +194,7 @@ def test_correlation_heatmap_is_drawn(app: Page, tmp_path):
 
     Case: the chart option is valid Python but not valid for ECharts (NaN, numpy types), or
     the component fails to load: AppTest cannot see either, only a browser can.
-    Affects: ui/pages/profile/page.py (_correlation), ui/charts.py (heatmap_options),
+    Affects: ui/pages/profile/page.py (_correlation), ui/charts/profile.py (heatmap_options),
     ui/echarts.py, streamlit-echarts
     How: uploads ``PEOPLE_CSV``, opens Correlation and waits for the canvas inside the chart's
     container (key ``profile_correlation_heatmap``) to be drawn at the heatmap's height. The
@@ -259,7 +259,7 @@ def test_analyst_downloads_the_report_of_values_lost_in_an_export(app: Page, tmp
     Case: the dialog does not open from the sidebar, the report is not offered, or the
     function given to its download button fails when clicked (it runs in another thread,
     which AppTest never runs).
-    Affects: ui/sidebar.py (export_dialog, _problem_report), core/io/export.py
+    Affects: ui/export_dialog.py (export_dialog, _problem_report), core/io/export.py
     (unparsed_report, write_report), core/schema.py (apply_schema)
     How: uploads ``ORDERS_WITH_TYPOS_CSV``, opens the dialog, catches the report's download
     and reads its lines.
@@ -296,7 +296,7 @@ def test_analyst_builds_a_chart_in_visualization(app: Page, tmp_path):
 
     Case: the page is not registered or breaks on a real upload, or an option of the chart
     builder is valid Python but not valid ECharts (AppTest cannot see that, a browser can).
-    Affects: app.py (build_pages), ui/pages/visualize.py, ui/chart_style.py, ui/cache.py,
+    Affects: app.py (build_pages), ui/pages/visualize/, ui/charts/builder.py, ui/cache.py,
     core/visualize/, ui/echarts.py, streamlit-echarts
     How: uploads ``chart_csv``, opens Visualization, waits for the canvas of the chart (key
     ``viz_chart``), clicks the "Scatter" pill and waits for it again.
@@ -333,7 +333,7 @@ def test_analyst_writes_a_rule_into_a_ruleset_and_reuses_it_on_another_file(app:
     the dialog that never reaches the run, a ruleset that fails on a dataset without the
     columns it was made on, or the typed export name losing its extension.
     Affects: ui/pages/clean/ (page, ruleset_panel, rules_editor), ui/file_name.py,
-    core/clean/ruleset.py, ui/sidebar.py (export_dialog)
+    core/clean/ruleset/, ui/export_dialog.py (export_dialog)
     How: two CSVs from ``fixtures/dirty.py``; drives the rules editor, the ruleset panel and
     the dialogs, and reads the downloaded ruleset.
     """

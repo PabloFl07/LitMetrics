@@ -29,6 +29,7 @@ from pandas.api import types as ptypes
 from pandas.tseries.api import guess_datetime_format
 
 from litmetrics.core.io.base import LoadedDataset
+from litmetrics.core.quality import CLEAR_FALSE, CLEAR_TRUE
 from litmetrics.core.sampling import sample
 
 # A text column is categorical if it has at most this many distinct values...
@@ -60,7 +61,7 @@ DATE_DAYFIRST = True
 _TIME_OF_DAY = r"\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\s*[AaPp]\.?[Mm]\.?)?"
 
 # Lowercase values accepted as booleans in a text column ("si"/"sí" for Spanish files).
-_BOOLEAN_TOKENS = frozenset({"true", "false", "yes", "no", "y", "n", "t", "f", "si", "sí"})
+_BOOLEAN_WORDS = frozenset(CLEAR_TRUE + CLEAR_FALSE)
 # Column names that look like an id: "id", "user_id", "ID", "userId"; not "paid" or "video".
 # "Unnamed: 0" is the index that pandas writes with ``to_csv`` and reads back as a column.
 _ID_NAME = re.compile(r"(?:^|[^a-zA-Z])[iI][dD](?:$|[^a-zA-Z])|[a-z]Id$|^Unnamed: \d+$")
@@ -148,7 +149,7 @@ def infer_semantic_type(series: pd.Series) -> SemanticType:
         return SemanticType.TEXT
     unique = values.nunique()
     # Lowercase the (at most two) distinct values, not every row.
-    if unique <= 2 and {v.lower() for v in values.unique()} <= _BOOLEAN_TOKENS:
+    if unique <= 2 and {v.lower() for v in values.unique()} <= _BOOLEAN_WORDS:
         return SemanticType.BOOLEAN
     if _looks_numeric(values):
         return SemanticType.NUMERIC
@@ -181,6 +182,24 @@ def drop_columns(
 def mostly_distinct(unique: int, n_values: int) -> bool:
     """Whether ``unique`` distinct values among ``n_values`` non-missing ones look like a key."""
     return n_values > 0 and unique >= IDENTIFIER_MIN_DISTINCT * n_values
+
+
+def is_row_number(column: pd.Series, low: float, high: float) -> bool:
+    """Whether integer ``column`` numbers rows (1..n, 1001..2000): almost all its values are
+    distinct and they fill a range barely longer than the column.
+
+    Its type stays numeric (nothing in its name says id), but it is no axis of a chart.
+    ``low`` and ``high`` are its lowest and highest values, which callers already have.
+
+    The span is checked first: it is free, and a measure (an income, a count of purchases)
+    almost never fills its range so tightly. Only then are the distinct values counted.
+    """
+    if not ptypes.is_integer_dtype(column):
+        return False
+    present = int(column.notna().sum())
+    if high - low + 1 > present / IDENTIFIER_MIN_DISTINCT:
+        return False
+    return mostly_distinct(column.nunique(), present)
 
 
 def _looks_numeric(values: pd.Series) -> bool:

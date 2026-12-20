@@ -42,57 +42,74 @@ src/litmetrics/
     io/csv_loader.py
     io/sqlite_loader.py  One table or view of a SQLite database -> SqliteOptions(table)
     io/excel_loader.py   One sheet of an Excel / OpenDocument workbook (calamine) -> ExcelOptions(sheet)
-    io/library.py   DatasetLibrary: datasets kept in memory (LRU), listable and removable
     io/parquet_loader.py, io/feather_loader.py  Parquet / Feather (Arrow IPC) files, no options
     io/arrow_table.py    Arrow table -> DataFrame, shared by Parquet and Feather
+    io/conversions.py    What every loader does to mixed columns and binary values
     io/export.py    Writes a DataFrame as CSV / Parquet / Feather bytes, the warnings shown
                     before the download and the report of values written empty (sidebar Export)
     schema.py       Semantic type of each column, and conversion to its dtype at load time
+    quality.py      What counts as a duplicate row, a constant column, a rare value, an outlier or a
+                    spelling variant: one definition for every page (table in its docstring)
+    measures.py     Elementary measures of one column (finite values, counts, quantiles, bins)
+    values.py       Kind of values a dtype holds, and work on distinct values
     profile.py      Base pass (missing, distinct, duplicates), correlation, issues and
                     ISSUE_INFO (title, severity, why, action of each kind of issue)
-    clean/          Cleaning (docstring of clean/__init__.py lists its modules): detectors
-                    (findings per stage), ops, column rules (domain), rulesets as JSON,
-                    checkpoints, the engine (``Cleaner.run``) and the report
-    compare.py      Two datasets compared: common columns, one distance from 0 to 1 per common
-                    column (KS, TVD, shared values) with a verdict, and the detail of one column
+    clean/          Cleaning (docstring of clean/__init__.py lists its modules): vocabulary,
+                    findings, detectors/ (one module per group of stages), ops, domain (column
+                    rules), ruleset/ (model, reading, writing, saved), checkpoints, the engine
+                    (``Cleaner.run``), the steps it gives and the report
+    compare/        Two datasets compared: common columns, one distance from 0 to 1 per common
+                    column (KS, TVD, shared values) with a verdict, and the detail of one column.
+                    What is measured of one dataset alone is kept with it (``KeptColumns``)
     report.py       Data quality report as Markdown (Issues tab, "Download report"), rendered
                     with Jinja2 from templates/issues_report.md.j2 and results already computed
-    columns.py      Column table of Profile: overview, per-type tables, one column (inspector)
+    columns/        Column table of Profile: overview, per-type tables, one column (inspector)
+    library.py      DatasetLibrary: datasets kept in memory (LRU), listable and removable
+    store.py        BoundedStore: the last things kept, with a lock (library, reports, checkpoints)
+    files.py        Safe file names, and writes that never leave half a file
+    jsondata.py     Reading JSON a user may have edited: version and typed values
+    markdown.py     Names of the user's files escaped as Markdown
+    rendering.py    Jinja2 environments of the reports
     sampling.py     Random samples with a fixed seed (numpy positions), shared by every module
     parallel.py     map_columns: one column per thread, for numpy work only (R-P8)
     visualize/      Visualization data, all re-exported by the package (``visualize.<name>``):
       spec.py         Chart kinds, ROLES of each one, row filters, DataSpec (the cache key), ChartData
-      hints.py        ColumnHints (columns offered), available kinds, default_spec
+      hints.py        ColumnHints (columns offered, what a filter offers), available kinds, default_spec
       saved.py        Configuration as JSON and fit_to_dataset (a saved chart on another dataset)
       data.py         chart_data (DataSpec + filters -> ChartData) and to_frame
+      filters.py, axes.py  Rows a filter keeps; categories, intervals and dates of an axis
+      style.py        StyleSpec: the look of a chart, and the kinds each option applies to
+      limits.py       Limits taken as arguments (``ui/cache.py`` builds them from config)
   ui/             The only package that imports streamlit
-    state.py        The ONLY module that touches st.session_state
+    state/          The ONLY package that touches st.session_state: one ``Slot`` per key
+    opened.py       ``OpenDataset``: a dataset with its id and schema; ``active``, ``without``
     cache.py        Cache wrappers around core functions (load_dataset, Profile sections) and
                     the dataset library (cached_datasets, forget_dataset, clear_all)
     sidebar.py      Sidebar of every page (drawn by app.py after the page): dataset switcher and,
-                    for a table of a database, table switcher, and the Export dialog
-    text.py         Text for the user: ``md`` escapes names drawn as Markdown, ``format_bytes``
+                    for a table of a database, table switcher
+    export_dialog.py  The Export dialog (sidebar and Cleaning)
+    phrasing.py     Cleaning rules as English sentences
+    text.py         Text for the user: ``md`` escapes names drawn as Markdown, ``number``, ``format_bytes``
     reading.py      Reads a dataset into the session (Load page, and the table picked anywhere)
-    charts.py       ECharts option builders: plain dicts, no streamlit, no streamlit_echarts
-    chart_style.py  Visualization look: StyleSpec, build_option(ChartData, style) -> option,
-                    palettes from the theme, style as JSON. Plain dicts, like charts.py
+    charts/         ECharts option builders: plain dicts, no streamlit, no streamlit_echarts.
+                    colors, parts (shared pieces), profile, compare, and builder: any chart of
+                    Visualization, build_option(ChartData, StyleSpec, colors)
     skip.py         "Skip columns" selector shared by Profile and Visualization
     file_name.py    "File name" field of a download (extension of the format always added)
     lists.py        Row of a list the user manages (title, Active badge, caption, buttons):
                     datasets in memory and of a file (Load), saved rulesets (Cleaning)
     echarts.py      The only module importing streamlit_echarts: ``echarts.show`` draws themed charts
     theme.py        Reads the theme (both modes): CSS variables --lm-* and chart colors
-    style.py        Injects the variant stylesheet, and cards (``style.card``)
-    tables.py       Rows prepared for ``st.dataframe`` (``tables.for_display`` for previews)
+    style.py        Injects the stylesheets; cards (``style.card``) and KPI cards (``style.headline``)
+    tables.py       Height of a table (``tables.fitted``) and rows prepared for it (``for_display``)
     themes/         theme_<n>.toml: Streamlit theme of each style variant (docs/styling.md)
     styles/         Stylesheets of the style variants (docs/styling.md):
       styles_base.css Rules shared by style variants 0-3, loaded before the variant's own
       styles_clean.css Rules of the Cleaning page, loaded by every variant (4 too)
+      styles_pages.css Rules of Visualization and Compare, loaded by every variant (4 too)
       styles.css      CSS of style variant 0; styles_<n>.css of variant n
     pages/          One module per page; a large page is a package whose __init__ exports the
-                    entry point (profile/: page, columns_tab, shared; clean/: page,
-                    ruleset_panel, rules_editor, column_rules; compare/: page, panel, detail,
-                    shared)
+                    entry point and lists its modules (profile/, clean/, compare/, visualize/)
 tests/            Levels and rules in "Tests" below
   conftest.py       Shared fixtures; marks each test with the level of its folder
   fixtures/         Test subjects: samples.py (named data), files.py (file bytes per format),
@@ -112,12 +129,17 @@ drafts/           Design notes and plans (Spanish). Intent, not truth: the code 
 - `core/` is pure and testable without Streamlit. Functions take a DataFrame and return new
   objects. Never mutate the argument, never use `inplace=True`.
 - Pages only decide what to show. Computation goes in `core/`, its caching in `ui/cache.py`,
-  chart configuration in `ui/charts.py`. A cache wrapper only calls one core function with
+  chart configuration in `ui/charts/`. A cache wrapper only calls one core function with
   cached inputs: choosing what to compute is core logic (`columns.inspect_column`).
 - The counts of one column come from `BaseProfile.by_column.loc[name]`, not from indexing
   `BaseProfile.columns` again.
-- Session state goes through `ui/state.py` functions. Never write `st.session_state[...]`
-  anywhere else. New keys get a private constant, a default in `_defaults()` and typed accessors.
+- Session state goes through `ui/state/` functions. Never write `st.session_state[...]`
+  anywhere else. A new key is a `Slot` (key, default, `per_dataset`) in the module of its subject,
+  with typed accessors exported by the package.
+- What counts as a quality problem is defined once, in `core/quality.py`. A page that needs
+  another rule for the same word explains why there.
+- `core/` takes limits as arguments (frozen dataclasses such as `visualize.ChartLimits`), never
+  from `config.py`.
 - A widget whose options depend on the dataset columns uses `key=state.widget_key("name")`, so
   it is cleared when a new dataset is loaded.
 - Cache wrappers in `ui/cache.py` take `dataset_id` first and the data as `_df` / `_source`
@@ -223,8 +245,8 @@ drafts/           Design notes and plans (Spanish). Intent, not truth: the code 
 - `st.components.v1.html` is deprecated: use `st.iframe`.
 - `streamlit_echarts` (0.7) cannot even be imported outside a running Streamlit app (not even
   `JsCode`), so `litmetrics.ui.pages.profile` cannot be imported from plain pytest. Test pages
-  through `AppTest` (see `tests/integration/`), and test `ui/charts.py` builders directly. JavaScript
-  callbacks in builders are `charts.Js` markers (the number formatters of `ui/chart_style.py`),
+  through `AppTest` (see `tests/integration/`), and test `ui/charts/` builders directly. JavaScript
+  callbacks in builders are `charts.Js` markers (the number formatters of `ui/charts/builder.py`),
   turned into `JsCode` by `echarts.show`; in tests, `json.dumps(option, default=lambda o: o.code)`.
 - AppTest does not run the chart's JavaScript: selection and chart events are only testable in
   the browser (Playwright).

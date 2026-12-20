@@ -22,9 +22,12 @@ import numpy as np
 import pandas as pd
 from pandas.api import types as ptypes
 
+from litmetrics.core.measures import run_lengths
 from litmetrics.core.parallel import map_columns
+from litmetrics.core.quality import duplicated_rows, is_constant
 from litmetrics.core.sampling import positions
 from litmetrics.core.schema import IDENTIFIER_MIN_ROWS, Schema, SemanticType, mostly_distinct
+from litmetrics.core.values import is_text
 
 type CorrelationMethod = Literal["pearson", "spearman"]
 
@@ -41,7 +44,8 @@ class BaseProfile:
             more than once, counting every copy).
         missing_per_row: How many rows have 0, 1, 2... missing values, as ``missing_in_row`` and
             ``rows``. Only the counts that occur are listed.
-        duplicate_rows: Rows that are an exact copy of an earlier one.
+        duplicate_rows: Rows equal to an earlier one but for letter case and spaces
+            (``quality.duplicated_rows``, the ones Cleaning drops).
         memory_bytes: Memory used by the DataFrame, text included.
     """
 
@@ -73,7 +77,7 @@ class BaseProfile:
 
     @property
     def constant_columns(self) -> int:
-        return int((self.columns["unique"] == 1).sum())
+        return int(sum(map(is_constant, self.columns["unique"])))
 
 
 class IssueKind(StrEnum):
@@ -121,9 +125,9 @@ ISSUE_INFO: dict[IssueKind, IssueInfo] = {
     IssueKind.DUPLICATE_ROWS: IssueInfo(
         "Duplicate rows",
         "medium",
-        "Exact copies weigh twice in counts, averages and models. When the data is split to "
-        "train and test a model, copies can end up on both sides and make it look better "
-        "than it is.",
+        "Rows equal but for letter case and spaces weigh twice in counts, averages and models. "
+        "When the data is split to train and test a model, copies can end up on both sides and "
+        "make it look better than it is.",
         "Check whether they come from a loading or join error. Unless they are real repeated "
         "events, remove the copies before any analysis or split.",
     ),
@@ -217,15 +221,19 @@ def base_profile(df: pd.DataFrame, workers: int = 1) -> BaseProfile:
     # Only the counts that occur: how many rows have 0, 1, 2... missing values.
     occurs = np.flatnonzero(per_row)
     # A column with a different value in every row (an id) makes every row different: no
-    # need to compare whole rows, the slowest count of all (R-P4).
-    all_distinct = n_rows > 0 and bool((unique == n_rows).any())
+    # need to compare whole rows, the slowest count of all (R-P4). Not a text one: its values
+    # may differ only in case or spaces, which rows are compared without.
+    all_distinct = n_rows > 0 and any(
+        u == n_rows and not is_text(series)
+        for u, (_, series) in zip(unique, df.items(), strict=True)
+    )
     return BaseProfile(
         n_rows=n_rows,
         columns=columns,
         missing_per_row=pd.DataFrame(
             {"missing_in_row": occurs, "rows": np.asarray(per_row, dtype=np.int64)[occurs]}
         ),
-        duplicate_rows=0 if all_distinct else _count_duplicate_rows(df),
+        duplicate_rows=0 if all_distinct else int(duplicated_rows(df).sum()),
         memory_bytes=int(df.memory_usage(deep=True).sum()),
     )
 
@@ -266,30 +274,12 @@ def distinct_and_repeated(series: pd.Series) -> tuple[int, int]:
 def _sorted_counts(values: np.ndarray) -> tuple[int, int]:
     """``distinct_and_repeated`` of a numpy array of numbers, by sorting it.
 
-    NaN is missing and left out. Equal neighbours in the sorted array are copies of one value.
+    NaN is missing and left out.
     """
     if values.dtype.kind == "f":
         values = values[~np.isnan(values)]
-    if values.size == 0:
-        return 0, 0
-    ordered = np.sort(values)
-    starts_value = np.empty(ordered.size, dtype=bool)
-    starts_value[0] = True
-    np.not_equal(ordered[1:], ordered[:-1], out=starts_value[1:])
-    starts = np.flatnonzero(starts_value)
-    counts = np.diff(starts, append=ordered.size)
-    return int(starts.size), int(counts[counts > 1].sum())
-
-
-def _count_duplicate_rows(df: pd.DataFrame) -> int:
-    """Rows equal to an earlier one, through a 64-bit hash of each row (R-P4).
-
-    Faster than ``df.duplicated()``. Two different rows with the same hash would count as a
-    duplicate; with 64 bits that is negligible for any dataset that fits in memory.
-    """
-    if df.shape[1] == 0:
-        return 0
-    return int(pd.util.hash_pandas_object(df, index=False).duplicated().sum())
+    counts = run_lengths(np.sort(values))
+    return int(counts.size), int(counts[counts > 1].sum())
 
 
 def _pct(part: np.ndarray, whole: np.ndarray) -> np.ndarray:
@@ -493,7 +483,7 @@ def detect_issues(
             issues.append(
                 Issue(IssueKind.HIGH_MISSING, (name,), f"{row.missing_pct:.1f}% of values missing")
             )
-        if row.unique == 1:
+        if is_constant(row.unique):
             issues.append(Issue(IssueKind.CONSTANT, (name,), "Has a single value"))
         elif _is_possible_id(
             str(row.pandas_dtype), schema.type_of(name), int(row.unique), n_values

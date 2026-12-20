@@ -43,10 +43,7 @@ def _render(dataset: LoadedDataset, **kwargs) -> str:
         schema,
         issues,
         kwargs.pop("settings", SETTINGS),
-        memory="1 KB",
-        generated_at=datetime(2026, 11, 25, 16, 40),
-        version="0.0.0",
-        **kwargs,
+        report.ReportHeader("1 KB", datetime(2026, 11, 25, 16, 40), "0.0.0", **kwargs),
     )
 
 
@@ -59,7 +56,7 @@ def test_names_with_pipes_and_backticks_keep_every_table_row_whole():
 
     Case: ``a|b`` splits a row of the summary and columns tables into one cell more, and a
     backtick in a name closes the inline code early: the tables fall apart in the viewer.
-    Affects: core/report.py (_code, _cell), templates/issues_report.md.j2
+    Affects: core/rendering.py (_code, _cell), templates/issues_report.md.j2
     How: renders a dataset whose constant column is ``a|b`` and whose sparse one is
     ``x`y``, then counts the cells of every table row against its header.
     """

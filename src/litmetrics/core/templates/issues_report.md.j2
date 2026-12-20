@@ -48,7 +48,7 @@ No issues found with the current thresholds (section {{ sections.method }}).
 | Severity | Issue | Columns | Detail |
 |---|---|---|---|
 {% for issue in issues %}
-| {{ issue.severity | capitalize }} | {{ issue.title }} | {{ cols(issue.columns) }} | {{ issue.message | cell }} |
+| {{ issue.info.severity | capitalize }} | {{ issue.info.title }} | {{ cols(issue.columns) }} | {{ issue.message | cell }} |
 {% endfor %}
 
 ## {{ sections.issues }}. Issues
@@ -57,16 +57,16 @@ Each kind of issue found, the most serious first: what it means and what to do a
 every case of it in this dataset.
 {% for group in groups %}
 
-### {{ group.title }}
+### {{ group.info.title }}
 
-**Severity:** {{ group.severity | capitalize }} · **Found:** {{ group["items"] | length }}
+**Severity:** {{ group.info.severity | capitalize }} · **Found:** {{ group.cases | length }}
 
-**Why it matters:** {{ group.why }}
+**Why it matters:** {{ group.info.why }}
 
-**Suggested action:** {{ group.action }}
+**Suggested action:** {{ group.info.action }}
 
-{% for item in group["items"] %}
-- {% if item.columns %}{{ cols(item.columns, cell=False) }}{% else %}Whole dataset{% endif %}: {{ item.message | text }}
+{% for issue in group.cases %}
+- {% if issue.columns %}{{ cols(issue.columns, cell=False) }}{% else %}Whole dataset{% endif %}: {{ issue.message | text }}
 {% endfor %}
 {% endfor %}
 {% endif %}
@@ -114,9 +114,8 @@ Every count is exact, over the {{ base.n_rows | num }} rows of the dataset{% if 
 - **Missing value:** an empty cell, or a value that could not be read as the number or date
   its column holds{% if unparsed %} (section {{ sections.changes }}){% endif %}.
 - **Distinct values:** different values of a column, missing values not counted.
-- **Duplicate row:** a row equal in every column to an earlier one. The first of each set of
-  copies is not counted, so 3 equal rows are 2 duplicates. Rows are compared through a 64-bit
-  hash of their values.
+- **Duplicate row:** a row equal in every column to an earlier one, letter case and spaces
+  aside. The first of each set of copies is not counted, so 3 equal rows are 2 duplicates.
 
 ### When each issue is reported
 

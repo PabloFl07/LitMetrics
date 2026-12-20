@@ -14,23 +14,15 @@ from fixtures.rulesets import FILL_RULES, rule, when
 from fixtures.rulesets import ruleset as ruleset_data
 
 from litmetrics.core.clean import Check, Cleaner, replay, report
-from litmetrics.core.clean.checkpoints import DiskStore
-from litmetrics.core.clean.detectors import SKIP
-from litmetrics.core.clean.engine import (
-    BY_DEFAULT,
-    BY_LIMIT,
-    BY_RULE,
-    BY_USER,
-    LEFT,
-    NOT_APPLIED,
-    OFF,
-    PENDING,
+from litmetrics.core.clean.checkpoints import Checkpoints
+from litmetrics.core.clean.ruleset import built_in_ruleset, ruleset_of
+from litmetrics.core.clean.steps import (
     found_if_on,
     split_variants,
     steps_by_check,
     steps_by_rule,
 )
-from litmetrics.core.clean.ruleset import built_in_ruleset, ruleset_of
+from litmetrics.core.clean.vocabulary import Action, DecidedBy, Status
 
 # The fill rules (``fixtures/rulesets.py``) as a parsed ruleset.
 FILL = ruleset_of(ruleset_data(rules=list(FILL_RULES)))
@@ -51,7 +43,7 @@ def test_built_in_ruleset_leaves_no_planted_mess(name):
 
     Case: a detector that only works on the dataset it was written for (a rule that knows a
     column), or an operation that breaks on another mix of dtypes.
-    Affects: core/clean/detectors.py, ops.py, engine.py, rulesets/litmetrics-1.json
+    Affects: core/clean/detectors/, ops.py, engine.py, rulesets/litmetrics-1.json
     How: cleans each dirty dataset with the defaults and checks there are no duplicate rows
     and no text with spaces at the ends.
     """
@@ -71,7 +63,8 @@ def test_dates_out_of_range_and_999_are_found_but_left_to_the_user():
     """A date out of range and a 999 are reported, and stay until the user decides.
 
     Case: 1900-01-01 or 999 blanked by a default, or no longer found by any detector.
-    Affects: core/clean/detectors.py (date_range, outliers), core/clean/engine.py
+    Affects: core/clean/detectors/invalid.py (date_range), core/clean/detectors/outliers.py
+    (outliers), core/clean/engine.py
     How: cleans ``customers`` by default, and with its dates out of range made missing.
     """
     cleaner = Cleaner(dirty.customers(), "customers")
@@ -91,7 +84,7 @@ def test_types_and_spellings_are_fixed():
 
     Case: yes/no needing its spellings unified first ("Si" and "sí"; nothing unifies them by
     default), or text operations on categories turning the column into plain text.
-    Affects: core/clean/detectors.py (spelling, boolean, numbers), core/clean/values.py
+    Affects: core/clean/detectors/ (spelling, boolean), core/schema.py (numbers), core/values.py
     How: cleans ``customers`` with the cities in Title Case; checks dtypes and distinct cities.
     """
     run = Cleaner(dirty.customers(), "customers").run(
@@ -118,7 +111,7 @@ def test_letter_case_counts_the_variants_it_merges_towards_the_limit():
 
     Case: a case applied on its own; its step counting only the variants; or the case given to
     the rest of the column using up the limit, so the defaults after it are not applied.
-    Affects: core/clean/engine.py (_narrow, _cost), core/clean/detectors.py (Choice.affected)
+    Affects: core/clean/engine.py (_narrow, _cost), core/clean/findings.py (Choice.affected)
     How: cleans ``customers`` by default and with the cities in capitals. The cells expected
     are those of the cities, as the spelling stage gets them, not in capitals.
     """
@@ -126,7 +119,7 @@ def test_letter_case_counts_the_variants_it_merges_towards_the_limit():
     plain = cleaner.run(today=dirty.TODAY)
     spelling = [s for s in plain.steps if s.finding.kind == "spelling"]
     assert {s.finding.column for s in spelling} >= {"ciudad", "acepta_publicidad"}
-    assert {s.status for s in spelling} == {PENDING}
+    assert {s.status for s in spelling} == {Status.PENDING}
 
     run = cleaner.run(decisions={"spelling/ciudad": "upper_case"}, today=dirty.TODAY)
     step = _step(run, "spelling/ciudad")
@@ -162,7 +155,7 @@ def test_rows_equal_once_a_missing_value_is_filled_are_duplicates():
 
     Case: duplicates found before the fill, so two rows apart only by a missing value end equal
     in the clean dataset and are never reported.
-    Affects: core/clean/detectors.py (STAGES), core/clean/engine.py
+    Affects: core/clean/detectors/__init__.py (STAGES), core/clean/engine.py
     How: ("a", 5) and ("a", missing); the missing value is filled with the median, 5.
     """
     df = pd.DataFrame({"k": ["a", "a", "b", "c"], "n": [5.0, None, 5.0, 7.0]})
@@ -177,8 +170,8 @@ def test_rule_on_each_value_changes_only_the_values_that_meet_it():
 
     Case: the condition on ``value`` ignored (every outlier blanked), tested as a column
     measure (never true), or the step and the limits counting the whole finding.
-    Affects: core/clean/engine.py (resolve, Decision.only, the run loop), core/clean/ruleset.py
-    (Rule.narrowed), core/clean/ops.py (Where)
+    Affects: core/clean/engine.py (resolve, the run loop), core/clean/steps.py (Decision.only),
+    core/clean/ruleset/model.py (Rule.narrowed), core/clean/ops.py (Where)
     How: on ``shipments`` with half of its 9 000 kg outliers made 600 kg, makes missing the
     outliers above 1 000 kg and compares with the default run.
     """
@@ -194,7 +187,7 @@ def test_rule_on_each_value_changes_only_the_values_that_meet_it():
     )]))  # fmt: skip
     run = cleaner.run(ruleset, today=dirty.TODAY)
     step = _step(run, "outliers/weight_kg")
-    assert (step.decided_by, step.action) == (BY_RULE, "set_missing")
+    assert (step.decided_by, step.action) == (DecidedBy.RULE, "set_missing")
     assert step.rule == "outliers whose value > 1000: set_missing"
     above = int((plain.df["weight_kg"] > cut).sum())
     assert 0 < step.finding.affected == above < outliers.affected
@@ -217,7 +210,7 @@ def test_rule_on_each_value_that_meets_none_is_reported_not_applied():
     )]))  # fmt: skip
     step = _step(Cleaner(dirty.customers(), "customers").run(ruleset, today=dirty.TODAY),
                  "negatives/ingresos")  # fmt: skip
-    assert (step.decided_by, step.action) == (BY_RULE, SKIP)
+    assert (step.decided_by, step.action) == (DecidedBy.RULE, Action.SKIP)
     assert step.finding.affected > 0 and "No value" in step.why
 
 
@@ -225,27 +218,27 @@ def test_user_decision_beats_rules_and_rules_beat_defaults():
     """The user's decision wins over a matching rule, which wins over the default.
 
     Case: a ruleset rule overriding what the user chose for one finding.
-    Affects: core/clean/engine.py (resolve), core/clean/ruleset.py
+    Affects: core/clean/engine.py (resolve), core/clean/ruleset/
     How: the fill rules decide ``missing/temperature_c``; the user then picks ``drop_rows``.
     """
     ruleset = FILL
     cleaner = Cleaner(dirty.sensors(), "sensors")
     by_rule = _step(cleaner.run(ruleset, today=dirty.TODAY), "missing/temperature_c")
-    assert (by_rule.decided_by, by_rule.action) == (BY_RULE, by_rule.action)
+    assert (by_rule.decided_by, by_rule.action) == (DecidedBy.RULE, by_rule.action)
     assert by_rule.rule.startswith("missing whose")
     run = cleaner.run(ruleset, decisions={"missing/temperature_c": "drop_rows"}, today=dirty.TODAY)
     by_user = _step(run, "missing/temperature_c")
-    assert (by_user.decided_by, by_user.action) == (BY_USER, "drop_rows")
+    assert (by_user.decided_by, by_user.action) == (DecidedBy.USER, "drop_rows")
     assert run.df["temperature_c"].notna().all()
 
 
-@pytest.mark.parametrize("action", ["drop_rows", SKIP])
+@pytest.mark.parametrize("action", ["drop_rows", Action.SKIP])
 def test_a_rule_that_does_what_the_user_chose_is_the_one_that_decides(action):
     """When a rule does just what the user chose, the step is the rule's, with its reason.
 
     Case: the step still marked as the user's, leaving a finding as it is not counted as
     the same decision, or the step not saying that a choice of the user is still kept.
-    Affects: core/clean/engine.py (resolve, _settle, steps_by_rule)
+    Affects: core/clean/engine.py (resolve, _settle), core/clean/steps.py (steps_by_rule)
     How: a rule on the negatives of ``customers`` and the same action chosen by the user;
     compares with the run without the user's choice.
     """
@@ -253,7 +246,7 @@ def test_a_rule_that_does_what_the_user_chose_is_the_one_that_decides(action):
     cleaner = Cleaner(dirty.customers(), "customers")
     run = cleaner.run(ruleset, decisions={"negatives/ingresos": action}, today=dirty.TODAY)
     step = _step(run, "negatives/ingresos")
-    assert (step.decided_by, step.chosen, step.why) == (BY_RULE, action, "w")
+    assert (step.decided_by, step.chosen, step.why) == (DecidedBy.RULE, action, "w")
     assert step.confirmed
     ((_, decided),) = steps_by_rule(ruleset, run.steps)
     assert step in decided
@@ -265,9 +258,9 @@ def test_a_rule_that_does_what_the_user_chose_is_the_one_that_decides(action):
 @pytest.mark.parametrize(
     ("cut", "by"),
     [
-        pytest.param(-1_000_000, BY_USER, id="meets-none"),
-        pytest.param(-5, BY_USER, id="meets-some"),
-        pytest.param(0, BY_RULE, id="meets-all"),
+        pytest.param(-1_000_000, DecidedBy.USER, id="meets-none"),
+        pytest.param(-5, DecidedBy.USER, id="meets-some"),
+        pytest.param(0, DecidedBy.RULE, id="meets-all"),
     ],
 )
 def test_a_rule_on_some_values_never_reduces_what_the_user_chose(cut, by):
@@ -295,7 +288,7 @@ def test_limits_block_rules_but_not_the_user():
     """A rule that would drop more rows than the limit is skipped; the user is not blocked.
 
     Case: rules piling up drops without control (several "drop rows" for missing values).
-    Affects: core/clean/engine.py (_over_limit), core/clean/ruleset.py (Limits)
+    Affects: core/clean/engine.py (_over_limit), core/clean/ruleset/model.py (Limits)
     How: a ruleset drops rows with missing values under a 1 % limit; then the user asks for it.
     """
     ruleset = ruleset_of(
@@ -308,15 +301,15 @@ def test_limits_block_rules_but_not_the_user():
     cleaner = Cleaner(df, "sensors")
     run = cleaner.run(ruleset, today=dirty.TODAY)
     blocked = _step(run, "missing/temperature_c")
-    assert (blocked.decided_by, blocked.action) == (BY_LIMIT, SKIP)
-    assert (blocked.status, blocked.chosen) == (NOT_APPLIED, "drop_rows")
+    assert (blocked.decided_by, blocked.action) == (DecidedBy.LIMIT, Action.SKIP)
+    assert (blocked.status, blocked.chosen) == (Status.NOT_APPLIED, "drop_rows")
     assert run.rows_dropped <= 0.01 * len(df)
     forced = cleaner.run(
         ruleset, decisions={"missing/temperature_c": "drop_rows"}, today=dirty.TODAY
     )
     step = _step(forced, "missing/temperature_c")
     # The rule has the same action, but the limit blocks it: only the user's choice applies.
-    assert step.applied and (step.decided_by, step.rule) == (BY_USER, "")
+    assert step.applied and (step.decided_by, step.rule) == (DecidedBy.USER, "")
 
 
 def test_changing_a_decision_reuses_the_steps_before_it():
@@ -324,33 +317,21 @@ def test_changing_a_decision_reuses_the_steps_before_it():
 
     Case: a stale checkpoint reused after a decision changed (wrong data), or nothing reused.
     Affects: core/clean/engine.py (_Chain, Cleaner._detect), core/clean/checkpoints.py
-    How: runs, changes the outliers decision, and compares with a fresh ``Cleaner``.
+    How: runs, changes the outliers decision, and compares the result and the detector results
+    added to the store with those of a fresh ``Cleaner``.
     """
     df = dirty.shipments()
-    cleaner = Cleaner(df, "shipments")
+    reused, fresh = Checkpoints(), Checkpoints()
+    cleaner = Cleaner(df, "shipments", reused)
     cleaner.run(today=dirty.TODAY)
+    detected = len(reused.findings)
     decisions = {"outliers/weight_kg": "drop_rows"}
     warm = cleaner.run(decisions=decisions, today=dirty.TODAY)
-    cold = Cleaner(df, "shipments").run(decisions=decisions, today=dirty.TODAY)
-    assert warm.detections_reused > 0 and warm.detections_run < cold.detections_run
+    cold = Cleaner(df, "shipments", fresh).run(decisions=decisions, today=dirty.TODAY)
+    assert 0 < len(reused.findings) - detected < len(fresh.findings)
     assert warm.key == cold.key
     pd.testing.assert_frame_equal(warm.df, cold.df)
     assert (warm.df["weight_kg"] < 9_000).all()
-
-
-def test_a_run_cut_short_resumes_from_disk(tmp_path):
-    """A new process with the same checkpoint folder computes nothing again.
-
-    Case: checkpoints written but not found again (keys not stable across processes), or a
-    Parquet round trip changing dtypes (category, boolean).
-    Affects: core/clean/checkpoints.py (DiskStore), core/clean/engine.py
-    How: runs with a ``DiskStore``, then runs a new ``Cleaner`` on a new store in that folder.
-    """
-    df = dirty.customers()
-    first = Cleaner(df, "customers", DiskStore(tmp_path)).run(today=dirty.TODAY)
-    again = Cleaner(df, "customers", DiskStore(tmp_path)).run(today=dirty.TODAY)
-    assert again.detections_run == 0
-    pd.testing.assert_frame_equal(again.df, first.df)
 
 
 @pytest.mark.parametrize(
@@ -359,7 +340,7 @@ def test_a_run_cut_short_resumes_from_disk(tmp_path):
         pytest.param("set_missing", 2_020, "missing", id="default-makes-missing"),
         pytest.param("drop_rows", 2_000, "dropped", id="drop-rows"),
         pytest.param("clip", 2_020, "at-limit", id="clip-to-the-other-column"),
-        pytest.param(SKIP, 2_020, "kept", id="only-report"),
+        pytest.param(Action.SKIP, 2_020, "kept", id="only-report"),
     ],
 )
 def test_cross_column_domain_rule(action, rows, expected):
@@ -368,7 +349,7 @@ def test_cross_column_domain_rule(action, rows, expected):
     Case: a domain rule between two columns that compares the wrong way, or whose "clip"
     moves the value to a constant instead of to the other column.
     Affects: core/clean/ops.py (Check, SetMissingWhere, DropRowsWhere, ClipWhere),
-    core/clean/detectors.py (domain)
+    core/clean/detectors/invalid.py (domain)
     How: ``fecha_baja >= fecha_alta`` on ``customers`` with each action, before duplicates.
     """
     rule = Check("fecha_baja", ">=", other="fecha_alta")
@@ -409,20 +390,20 @@ def test_report_says_who_decided_and_shows_columns_before_and_after():
 
     Case: the report losing the reason of a rule, a dropped column missing from it, or the
     sample values (removed from the page) coming back into it.
-    Affects: core/clean/report.py (build, to_*), core/templates/clean_report.*
+    Affects: core/clean/report.py (build, render_*), core/templates/clean_report.*
     How: a run with a rule and a user decision, checked in JSON, Markdown and HTML.
     """
     ruleset = FILL
     run = Cleaner(dirty.customers(), "customers").run(
         ruleset, decisions={"missing/ciudad": "fill_mode"}, today=dirty.TODAY
     )
-    data = json.loads(report.to_json(run))
+    data = json.loads(report.render_json(report.build(run)))
     by = {s["finding"]: (s["decided_by"], s["rule"]) for s in data["steps"]}
-    assert by["missing/ciudad"] == (BY_USER, "")
-    assert by["missing/ingresos"][0] == BY_RULE
+    assert by["missing/ciudad"] == (DecidedBy.USER, "")
+    assert by["missing/ingresos"][0] == DecidedBy.RULE
     notas = next(c for c in data["columns"] if c["name"] == "notas")
     assert notas["before"]["missing"] == 2_020 and notas["after"] is None
-    markdown, html = report.to_markdown(run), report.to_html(run)
+    markdown, html = report.render_markdown(data), report.render_html(data)
     assert "`missing whose" in markdown
     assert "<strong>Extra spaces in &#39; nombre &#39;</strong>" in html  # escaped
     assert "Examples" not in markdown and "-&gt;" not in html
@@ -434,7 +415,7 @@ def test_every_rule_is_listed_with_the_steps_it_decided():
     Case: a rule that matched nothing missing from the list (the user cannot see it exists),
     a step blocked by a limit not counted for its rule, or a repeated rule given the steps of
     the first.
-    Affects: core/clean/engine.py (steps_by_rule)
+    Affects: core/clean/steps.py (steps_by_rule)
     How: on ``sensors``, a rule that drops rows with missing values under a 1 % limit, the
     same rule again, and a rule on duplicates that never matches (none are left to skip).
     """
@@ -447,7 +428,7 @@ def test_every_rule_is_listed_with_the_steps_it_decided():
     (first, decided), (_, again), (third, none) = steps_by_rule(ruleset, run.steps)
     assert first is ruleset.rules[0] and third is ruleset.rules[2]
     assert decided and {s.finding.kind for s in decided} == {"missing"}
-    assert any(s.decided_by == BY_LIMIT for s in decided)
+    assert any(s.decided_by == DecidedBy.LIMIT for s in decided)
     assert again == () and none == ()
 
 
@@ -461,7 +442,8 @@ def test_a_general_rule_turned_off_says_what_it_would_touch(cut, affected):
 
     Case: a rule on each value listed with the whole finding, or a rule said to affect a
     finding it would not decide.
-    Affects: core/clean/engine.py (_if_on, found_if_on), core/clean/ruleset.py (if_on)
+    Affects: core/clean/engine.py (_if_on), core/clean/steps.py (found_if_on),
+    core/clean/ruleset/model.py (if_on)
     How: negatives of -1 and -10 with a rule, turned off, that drops those below a cut;
     compares with the rule turned on, then with the user leaving them as they are.
     """
@@ -473,12 +455,12 @@ def test_a_general_rule_turned_off_says_what_it_would_touch(cut, affected):
     cleaner = Cleaner(df, "n")
     run = cleaner.run(off, today=dirty.TODAY)
     (found,) = found_if_on(on.rules[0], run.steps)
-    assert _step(run, "negatives/n").decided_by == BY_DEFAULT
+    assert _step(run, "negatives/n").decided_by == DecidedBy.DEFAULT
     assert steps_by_rule(off, run.steps) == ((on.rules[0], ()),)
     applied = _step(cleaner.run(on, today=dirty.TODAY), "negatives/n")
     assert (found.key, found.affected) == ("negatives/n", affected)
     assert applied.finding.affected == affected
-    left = cleaner.run(off, decisions={"negatives/n": SKIP}, today=dirty.TODAY)
+    left = cleaner.run(off, decisions={"negatives/n": Action.SKIP}, today=dirty.TODAY)
     assert found_if_on(on.rules[0], left.steps) == ()
 
 
@@ -488,7 +470,8 @@ def test_a_column_rule_turned_off_is_checked_but_changes_nothing():
 
     Case: the operation applied or counted towards the limits although the rule is off, or
     the report saying that it was decided to leave the values.
-    Affects: core/clean/engine.py (_settle, Step.status), core/clean/report.py (_label)
+    Affects: core/clean/engine.py (_settle), core/clean/steps.py (Step.status), core/clean/report.py
+    (_label)
     How: a rule on the ages of ``customers``, turned off, with and without a choice of the
     user to drop their rows; compares with a run without the rule.
     """
@@ -500,13 +483,13 @@ def test_a_column_rule_turned_off_is_checked_but_changes_nothing():
         run = cleaner.run(off, domain=(check,), decisions=decisions, today=dirty.TODAY)
         ((_, step),) = steps_by_check((check,), run.steps)
         assert step is not None and step.finding.affected > 0
-        assert (step.status, step.applied, step.op) == (OFF, False, None)
+        assert (step.status, step.applied, step.op) == (Status.OFF, False, None)
         assert step.chosen_by_user == bool(decisions)
         assert (run.rows_dropped, run.cells_changed) == (
             without.rows_dropped, without.cells_changed,
         )  # fmt: skip
         pd.testing.assert_frame_equal(run.df, without.df)
-        (reported,) = [s for s in report.build(run)["steps"] if s["status"] == OFF]
+        (reported,) = [s for s in report.build(run)["steps"] if s["status"] == Status.OFF]
         assert reported["action_label"] == "Nothing: rule turned off"
 
 
@@ -523,7 +506,7 @@ def test_a_column_rule_turned_off_is_checked_but_changes_nothing():
         pytest.param(Check("ciudad", "pattern", "A Coruña"), {}, set(), id="pattern"),
         pytest.param(Check("ciudad", "==", "A Coruña"), {"spelling/ciudad": "lower_case"},
                      set(), id="resolved"),
-        pytest.param(Check("ciudad", "==", "A Coruña"), {"spelling/ciudad": SKIP},
+        pytest.param(Check("ciudad", "==", "A Coruña"), {"spelling/ciudad": Action.SKIP},
                      {"A Coruña", "A CORUÑA", "a coruna"}, id="left-as-they-are"),
     ],
 )  # fmt: skip
@@ -532,8 +515,8 @@ def test_variants_a_column_rule_tells_apart_are_found(check, decisions, expected
 
     Case: a rule that blanks "a coruna" because it only lists "A Coruña", without a warning;
     or a warning when the variants cannot change what the rule finds, or are resolved.
-    Affects: core/clean/engine.py (split_variants), core/clean/ops.py (Check.texts),
-    core/clean/detectors.py (Respelling)
+    Affects: core/clean/steps.py (split_variants), core/clean/ops.py (Check.texts),
+    core/clean/findings.py (Respelling)
     How: cleans ``customers`` (its "A Coruña" has three spellings) with each rule and decision.
     """
     run = Cleaner(dirty.customers(), "customers").run(
@@ -546,7 +529,7 @@ def test_every_column_rule_is_listed_with_what_it_found():
     """Each column rule comes with its step, or with none when no value breaks it.
 
     Case: a rule that no value breaks missing from the list, or a repeated rule listed twice.
-    Affects: core/clean/engine.py (steps_by_check), core/clean/detectors.py (domain)
+    Affects: core/clean/steps.py (steps_by_check), core/clean/detectors/invalid.py (domain)
     How: on ``customers``, a rule that is broken (twice) and one that is met.
     """
     broken, met = Check("edad", "between", (0.0, 120.0)), Check("id_cliente", ">=", 0.0)
@@ -563,7 +546,8 @@ def test_a_rule_on_a_column_that_is_renamed_is_checked():
 
     Case: the names cleaned before the column rules, so a rule on " nombre " finds no such
     column and is skipped without a word.
-    Affects: core/clean/detectors.py (STAGES, domain, column_names), core/clean/engine.py
+    Affects: core/clean/detectors/__init__.py (STAGES), core/clean/detectors/invalid.py (domain),
+    core/clean/detectors/structure.py (column_names), core/clean/engine.py
     How: on ``customers``, forbids the most frequent value of " nombre " and checks that its
     values are gone from "nombre" in the result, and that replaying the operations gives it.
     """
@@ -583,9 +567,9 @@ def test_a_rule_on_a_column_that_is_renamed_is_checked():
     [
         pytest.param(Check("acepta_publicidad", "in", ("sí", "no")), {}, id="text-on-true-false"),
         pytest.param(Check("acepta_publicidad", "in", (True, False)),
-                     {"boolean/acepta_publicidad": SKIP}, id="true-false-on-text"),
+                     {"boolean/acepta_publicidad": Action.SKIP}, id="true-false-on-text"),
         pytest.param(Check("descuento", "in", (0.0, 5.0, 10.0, 15.0, 20.0)),
-                     {"numbers/descuento": SKIP}, id="numbers-on-text"),
+                     {"numbers/descuento": Action.SKIP}, id="numbers-on-text"),
     ],
 )  # fmt: skip
 def test_a_rule_for_another_type_never_empties_its_column(check, decisions):
@@ -595,7 +579,7 @@ def test_a_rule_for_another_type_never_empties_its_column(check, decisions):
     Case: no value equals one of another type, so every value breaks the rule, all are made
     missing and the empty column is dropped. Either Types converted the column, or the rule
     was written for the converted column and the user then left it as text.
-    Affects: core/clean/detectors.py (domain), core/clean/domain.py (problems)
+    Affects: core/clean/detectors/invalid.py (domain), core/clean/domain.py (problems)
     How: cleans ``customers`` with and without the rule and compares the column.
     """
     cleaner = Cleaner(dirty.customers(), "customers")
@@ -618,7 +602,7 @@ def test_rules_frame_has_the_types_the_rules_are_checked_on():
     cleaner = Cleaner(dirty.customers(), "customers")
     column = "acepta_publicidad"
     assert cleaner.rules_frame(today=dirty.TODAY)[column].dtype == "boolean"
-    left = cleaner.rules_frame(decisions={f"boolean/{column}": SKIP}, today=dirty.TODAY)
+    left = cleaner.rules_frame(decisions={f"boolean/{column}": Action.SKIP}, today=dirty.TODAY)
     assert isinstance(left[column].dtype, pd.CategoricalDtype)  # still text
 
 
@@ -628,7 +612,7 @@ def test_findings_are_measured_again_after_rows_are_dropped():
 
     Case: the second column's missing values counted, and its mean computed, with rows that
     are no longer there.
-    Affects: core/clean/engine.py (_stage_detector, _settle, affects)
+    Affects: core/clean/engine.py (_Run, _settle, affects)
     How: ``a`` is missing in the first row and ``b`` in the first two, with a big value of
     ``b`` in the row dropped for ``a`` (the last one); fills ``b`` with its mean.
     """
@@ -654,8 +638,8 @@ def test_only_the_steps_that_change_a_result_affect_it():
 
     Case: duplicate rows affected by every step before them, the column names by any dropped
     column, or the missing values of "ciudad" by the duplicates dropped (20 before and after).
-    Affects: core/clean/engine.py (_influences, _detect_again, affects),
-    core/clean/report.py (build)
+    Affects: ui/pages/clean/step_dialogs.py (influences), core/clean/engine.py (_detect_again,
+    affects), core/clean/report.py (build)
     How: cleans ``customers`` and reads what affected findings that share data with earlier
     steps; only the "?" of "ciudad" changed one of them. Two steps empty dates of
     "fecha_alta": those out of range (the user's choice) and the future ones. The report
@@ -684,7 +668,7 @@ def test_the_step_that_makes_rows_equal_is_found_among_others():
 
     Case: the search by halves (``_influences``) pointing to a neighbor of the right step, or
     skipping the half that holds it.
-    Affects: core/clean/engine.py (_influences, _Chain.state)
+    Affects: ui/pages/clean/step_dialogs.py (influences), core/clean/engine.py (_Chain.state)
     How: two rows differ only in "b" ("?" in one, missing in the other); the "?" of "a" and
     "c", made missing before and after that of "b", make no rows equal.
     """
@@ -707,7 +691,8 @@ def test_a_step_that_changes_the_value_filled_affects_the_fill_only():
 
     Case: only the number of values compared, so a mean moved by an earlier step goes
     unnoticed, or the choices not taken compared too.
-    Affects: core/clean/engine.py (Outcome, _outcome, _influences)
+    Affects: core/clean/steps.py (Outcome), core/clean/engine.py (_outcome),
+    ui/pages/clean/step_dialogs.py (influences)
     How: "n" has two missing values and a rule moves its 900.5 to 100; "n" is filled with its
     mean, then left as it is.
     """
@@ -721,7 +706,9 @@ def test_a_step_that_changes_the_value_filled_affects_the_fill_only():
     assert influence.before.affected == influence.after.affected == 2
     assert influence.before.label != influence.after.label
     assert _step(filled, "missing/n").affected_before is None  # as many, another value
-    left = cleaner.run(domain=(cap,), decisions={**decisions, "missing/n": SKIP}, today=dirty.TODAY)
+    left = cleaner.run(
+        domain=(cap,), decisions={**decisions, "missing/n": Action.SKIP}, today=dirty.TODAY
+    )
     assert _affected_by(left, "missing/n") == []
 
 
@@ -730,8 +717,8 @@ def test_a_rule_not_checked_is_affected_by_the_step_that_changed_its_type():
     was never there, even after rows were dropped.
 
     Case: the conversion not listed, or the run failing to look again at a missing column.
-    Affects: core/clean/engine.py (_detect_again, _influences), core/clean/detectors.py
-    (domain)
+    Affects: core/clean/engine.py (_detect_again), ui/pages/clean/step_dialogs.py (influences),
+    core/clean/detectors/invalid.py (domain)
     How: on ``customers``, a text rule on the yes/no column and a rule on an unknown one,
     dropping the rows with negative incomes first.
     """
@@ -771,13 +758,13 @@ def test_not_deciding_is_not_the_same_as_leaving_it():
     report tells them apart.
 
     Case: both reported as "Nothing", so a reader cannot tell what was reviewed.
-    Affects: core/clean/engine.py (Step.status), core/clean/report.py (_label)
+    Affects: core/clean/steps.py (Step.status), core/clean/report.py (_label)
     How: leaves the missing values of "ciudad" of ``customers`` by default, then as the user.
     """
     cleaner = Cleaner(dirty.customers(), "customers")
     for decisions, status, label in (
-        ({}, PENDING, "Nothing: not decided"),
-        ({"missing/ciudad": SKIP}, LEFT, "Left as it is"),
+        ({}, Status.PENDING, "Nothing: not decided"),
+        ({"missing/ciudad": Action.SKIP}, Status.LEFT, "Left as it is"),
     ):
         run = cleaner.run(decisions=decisions, today=dirty.TODAY)
         assert _step(run, "missing/ciudad").status == status

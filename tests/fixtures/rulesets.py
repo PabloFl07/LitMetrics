@@ -1,4 +1,4 @@
-"""Rulesets for the cleaning tests, built as the JSON the app writes (``core/clean/ruleset.py``).
+"""Rulesets for the cleaning tests, built as the JSON the app writes (``core/clean/ruleset/``).
 
 ``rule`` and ``ruleset`` give dicts with every key filled, so a test changes only the part it is
 about. ``FILL_RULES`` are two rules that fill the missing values of number columns two ways:
@@ -8,7 +8,7 @@ the subject of the tests on who decides.
 
 from typing import Any
 
-from litmetrics.core.clean.ruleset import FORMAT, VERSION
+from litmetrics.core.clean.ruleset.reading import FORMAT, VERSION
 
 
 def rule(**fields: Any) -> dict[str, Any]:

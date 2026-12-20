@@ -11,8 +11,8 @@ from dataclasses import replace
 import numpy as np
 import pandas as pd
 import pytest
+from fixtures.chart_limits import CHART_LIMITS
 
-from litmetrics.config import VisualizeConfig
 from litmetrics.core import visualize as viz
 
 K = viz.ChartKind
@@ -27,7 +27,7 @@ def test_every_kind_draws_its_default_chart(chart_dataset, kind):
     How: computes the default spec of each kind and checks series and table.
     """
     df, hints = chart_dataset
-    data = viz.chart_data(df, viz.default_spec(kind, hints))
+    data = viz.chart_data(df, viz.default_spec(kind, hints), CHART_LIMITS)
     assert data.series
     assert not viz.to_frame(data).empty
 
@@ -37,11 +37,11 @@ def test_bars_group_the_rest_in_other(chart_dataset):
 
     Case: ``set_categories`` given a CategoricalIndex takes all its categories, so nothing is
     grouped (found in the PoC).
-    Affects: core/visualize/data.py (_bars, _top_categories)
+    Affects: core/visualize/data.py (_bars), core/visualize/axes.py (top_categories)
     How: bars of ``city`` (60 values) with ``top_k=10``.
     """
     df, _ = chart_dataset
-    data = viz.chart_data(df, viz.DataSpec(K.BAR, x="city", top_k=10))
+    data = viz.chart_data(df, viz.DataSpec(K.BAR, x="city", top_k=10), CHART_LIMITS)
     assert len(data.categories) == 11
     assert data.categories[-1] == data.other == "Other (50 values)"
     assert sum(data.series[0].data) == len(df)
@@ -57,7 +57,7 @@ def test_bars_split_by_group_aggregate_the_value(chart_dataset):
     """
     df, _ = chart_dataset
     spec = viz.DataSpec(K.BAR, x="plan", value="a", agg=viz.Agg.MEAN, group="churn")
-    data = viz.chart_data(df, spec)
+    data = viz.chart_data(df, spec, CHART_LIMITS)
     assert {s.name for s in data.series} == {"yes", "no"}
     assert all(40 < v < 60 for s in data.series for v in s.data)
     assert any("missing" in n for n in data.notes)
@@ -67,30 +67,30 @@ def test_line_trims_a_placeholder_date_and_coarsens_a_too_fine_unit(chart_datase
     """A far placeholder date is left out, and a unit with too many points is coarsened.
 
     Case: ``9999-12-31`` squashes eight centuries of empty buckets into the line (R-V2).
-    Affects: core/visualize/data.py (_line, _range, _time_unit)
+    Affects: core/visualize/data.py (_line), core/visualize/axes.py (drawn_range, time_unit)
     How: a line of ``date`` with trimming, then by day without it, and reads notes and size.
     """
     df, _ = chart_dataset
-    data = viz.chart_data(df, viz.DataSpec(K.LINE, x="date"))
+    data = viz.chart_data(df, viz.DataSpec(K.LINE, x="date"), CHART_LIMITS)
     assert any("extreme dates" in n for n in data.notes)
     assert sum(v for _, v in data.series[0].data) == len(df) - 1
     daily = viz.chart_data(
-        df, viz.DataSpec(K.LINE, x="date", time_unit=viz.TimeUnit.DAY, trim=False)
+        df, viz.DataSpec(K.LINE, x="date", time_unit=viz.TimeUnit.DAY, trim=False), CHART_LIMITS
     )
     assert any("by year" in n for n in daily.notes)
-    assert len(daily.series[0].data) <= VisualizeConfig.max_line_points
+    assert len(daily.series[0].data) <= CHART_LIMITS.max_line_points
 
 
-def test_scatter_is_sampled_but_its_trend_uses_every_point(chart_dataset, monkeypatch):
+def test_scatter_is_sampled_but_its_trend_uses_every_point(chart_dataset):
     """Above ``max_points`` a sample is drawn, but the correlation is of every point.
 
     Case: the whole column reaches the browser, or r is computed on the sample.
-    Affects: core/visualize/data.py (_scatter), config.py (VisualizeConfig.max_points)
+    Affects: core/visualize/data.py (_scatter), core/visualize/limits.py
     How: lowers the limit to 500 and checks the elements drawn and the note.
     """
     df, _ = chart_dataset
-    monkeypatch.setattr(VisualizeConfig, "max_points", 500)
-    data = viz.chart_data(df, viz.DataSpec(K.SCATTER, x="a", y="b", group="plan"))
+    limits = replace(CHART_LIMITS, max_points=500)
+    data = viz.chart_data(df, viz.DataSpec(K.SCATTER, x="a", y="b", group="plan"), limits)
     assert data.elements == 500
     assert data.r is not None and data.r > 0.9
     assert data.notes[0].startswith("500 of ")
@@ -105,7 +105,7 @@ def test_scatter_trend_matches_numpy(chart_dataset):
     """
     df, hints = chart_dataset
     x, y, _ = hints.best_pair
-    data = viz.chart_data(df, viz.DataSpec(K.SCATTER, x=x, y=y))
+    data = viz.chart_data(df, viz.DataSpec(K.SCATTER, x=x, y=y), CHART_LIMITS)
     sub = df[[x, y]].dropna().to_numpy(dtype="float64")
     slope, intercept = np.polyfit(sub[:, 0], sub[:, 1], 1)
     assert data.trend == pytest.approx((slope, intercept))
@@ -128,7 +128,7 @@ def test_a_column_cannot_be_used_twice(chart_dataset, spec):
     """
     df, _ = chart_dataset
     with pytest.raises(ValueError, match="used twice"):
-        viz.chart_data(df, spec)
+        viz.chart_data(df, spec, CHART_LIMITS)
 
 
 def test_bars_on_intervals_of_a_numeric_x_agree_with_the_histogram(chart_dataset):
@@ -136,17 +136,17 @@ def test_bars_on_intervals_of_a_numeric_x_agree_with_the_histogram(chart_dataset
 
     Case: bars of counts on intervals and the histogram of the same column disagree, or empty
     intervals are dropped and the axis loses its scale.
-    Affects: core/visualize/data.py (_bars, _intervals, _histogram)
+    Affects: core/visualize/data.py (_bars, _histogram), core/visualize/axes.py (intervals)
     How: mean of ``b`` by 8 intervals of ``a`` (increasing), and the counts against the histogram.
     """
     df, _ = chart_dataset
     spec = viz.DataSpec(K.BAR, x="a", value="b", agg=viz.Agg.MEAN, bins=8, trim=False)
-    data = viz.chart_data(df, spec)
-    hist = viz.chart_data(df, viz.DataSpec(K.HISTOGRAM, x="a", bins=8, trim=False))
+    data = viz.chart_data(df, spec, CHART_LIMITS)
+    hist = viz.chart_data(df, viz.DataSpec(K.HISTOGRAM, x="a", bins=8, trim=False), CHART_LIMITS)
     assert data.categories == hist.categories
     means = [v for v in data.series[0].data if v is not None]
     assert means == sorted(means)
-    counts = viz.chart_data(df, replace(spec, value=None, agg=viz.Agg.COUNT))
+    counts = viz.chart_data(df, replace(spec, value=None, agg=viz.Agg.COUNT), CHART_LIMITS)
     assert counts.series[0].data == hist.series[0].data
 
 
@@ -158,7 +158,9 @@ def test_line_on_a_numeric_x_has_one_point_per_interval(chart_dataset):
     How: mean of ``b`` over 10 intervals of ``a``.
     """
     df, _ = chart_dataset
-    data = viz.chart_data(df, viz.DataSpec(K.LINE, x="a", value="b", agg=viz.Agg.MEAN, bins=10))
+    data = viz.chart_data(
+        df, viz.DataSpec(K.LINE, x="a", value="b", agg=viz.Agg.MEAN, bins=10), CHART_LIMITS
+    )
     assert not data.time_axis
     assert len(data.categories) == 10
     assert len(viz.to_frame(data)) == 10
@@ -184,7 +186,7 @@ def test_intervals_with_too_few_rows_get_no_mean():
     spec = viz.DataSpec(
         K.LINE, x="x", value="y", group="g", agg=viz.Agg.MEAN, bins=2, trim=False, min_rows=5
     )
-    data = viz.chart_data(_thin_frame(), spec)
+    data = viz.chart_data(_thin_frame(), spec, CHART_LIMITS)
     # Group b had only the thin interval: no line left, no legend entry.
     assert [(s.name, s.data) for s in data.series] == [("a", (100, None))]
     assert any("1 point with fewer than 5 rows" in n for n in data.notes)
@@ -208,7 +210,7 @@ def test_counts_sums_and_a_minimum_of_one_draw_every_interval(agg, min_rows):
     spec = viz.DataSpec(
         K.LINE, x="x", value="y", group="g", agg=agg, bins=2, trim=False, min_rows=min_rows
     )
-    data = viz.chart_data(_thin_frame(), spec)
+    data = viz.chart_data(_thin_frame(), spec, CHART_LIMITS)
     assert [s.name for s in data.series] == ["a", "b"]
     assert not any("fewer than" in n for n in data.notes)
 
@@ -226,11 +228,11 @@ def test_interval_labels_have_the_same_decimals(values, first, last):
 
     Case: significant digits gave "0.4999 to 1.353" next to "14.15 to 15": labels of uneven
     length and precision along one axis.
-    Affects: core/visualize/data.py (_interval_labels, _histogram)
+    Affects: core/visualize/axes.py (interval_labels), core/visualize/data.py (_histogram)
     How: 17 bins between two values, reading the first and the last label.
     """
     df = pd.DataFrame({"x": values})
-    data = viz.chart_data(df, viz.DataSpec(K.HISTOGRAM, x="x", bins=17, trim=False))
+    data = viz.chart_data(df, viz.DataSpec(K.HISTOGRAM, x="x", bins=17, trim=False), CHART_LIMITS)
     assert (data.categories[0], data.categories[-1]) == (first, last)
 
 
@@ -274,11 +276,11 @@ def test_filters_keep_the_rows_and_say_how_many_left(chart_dataset, row_filter, 
     """Each filter keeps exactly its rows, and the note counts the others.
 
     Case: the last day of a date range is cut at midnight, or the note miscounts.
-    Affects: core/visualize/data.py (_filter_mask, _used)
+    Affects: core/visualize/filters.py (filter_mask), core/visualize/data.py (_used)
     How: counts the rows of a bar chart of ``plan`` against a pandas mask of the same filter.
     """
     df, _ = chart_dataset
-    data = viz.chart_data(df, viz.DataSpec(K.BAR, x="plan", filters=(row_filter,)))
+    data = viz.chart_data(df, viz.DataSpec(K.BAR, x="plan", filters=(row_filter,)), CHART_LIMITS)
     expected = int(kept(df).sum())
     assert sum(data.series[0].data) == expected
     assert f"{len(df) - expected:,} of {len(df):,} rows left out by the filters." in data.notes
@@ -297,7 +299,7 @@ def test_a_filter_that_leaves_no_rows_draws_nothing(chart_dataset):
         viz.DataSpec(K.BAR, x="churn", filters=nothing),
         viz.DataSpec(K.HISTOGRAM, x="a", filters=nothing),
     ):
-        data = viz.chart_data(df, spec)
+        data = viz.chart_data(df, spec, CHART_LIMITS)
         assert not data.series
         assert any("left out by the filters" in n for n in data.notes)
 
@@ -306,10 +308,10 @@ def test_filter_on_a_column_of_the_wrong_type_is_an_error(chart_dataset):
     """A date filter on a number is refused with a message.
 
     Case: a configuration saved from another dataset compares numbers with dates.
-    Affects: core/visualize/data.py (_check_filter)
+    Affects: core/visualize/filters.py (check_filter)
     How: filters ``a`` by dates and expects ``ValueError``.
     """
     df, _ = chart_dataset
     spec = viz.DataSpec(K.BAR, x="plan", filters=(viz.DateFilter("a", "2020-01-01"),))
     with pytest.raises(ValueError, match="no dates"):
-        viz.chart_data(df, spec)
+        viz.chart_data(df, spec, CHART_LIMITS)

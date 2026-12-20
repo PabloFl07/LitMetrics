@@ -28,10 +28,10 @@ from litmetrics.core.io import (
     sqlite_loader,
 )
 from litmetrics.core.io.base import LoadedDataset, Loader, ReadError, Source
+from litmetrics.core.io.csv_loader import CsvOptions
 from litmetrics.core.io.excel_loader import ExcelOptions
 from litmetrics.core.io.feather_loader import FeatherOptions
 from litmetrics.core.io.parquet_loader import ParquetOptions
-from litmetrics.core.io.sniffing import CsvOptions
 from litmetrics.core.io.sqlite_loader import SqliteOptions
 
 # Read options of any supported format: the union of the ``options_type`` of every format.
@@ -69,6 +69,25 @@ class Parts:
     label: str
     names: tuple[str, ...]
     descriptions: Mapping[str, str] = field(default_factory=dict)
+
+
+# eq=False: comparing two files would compare their bytes. Two are the same when their source
+# has the same ``source_id``.
+@dataclass(frozen=True, eq=False)
+class MultipartFile:
+    """A file with several datasets and the list of them: what reading another one needs.
+
+    Attributes:
+        source: The file, its bytes included.
+        parts: Its datasets (``list_parts``).
+    """
+
+    source: Source
+    parts: Parts
+
+    def read_id(self, part: str) -> str:
+        """Id of the read of ``part``: each dataset of a file is a read of its own."""
+        return f"{self.source.source_id}/{part}"
 
 
 @dataclass(frozen=True)

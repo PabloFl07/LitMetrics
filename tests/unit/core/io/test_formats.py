@@ -12,7 +12,7 @@ from fixtures.samples import SQLITE_AB, TWO_SHEETS
 
 from litmetrics.core.io import formats
 from litmetrics.core.io.base import ReadError, Source
-from litmetrics.core.io.sniffing import CsvOptions
+from litmetrics.core.io.csv_loader import CsvOptions
 from litmetrics.core.io.sqlite_loader import SqliteOptions
 
 # A small semicolon CSV: detecting its options is visible (separator ";").

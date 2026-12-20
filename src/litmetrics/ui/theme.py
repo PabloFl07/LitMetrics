@@ -13,23 +13,26 @@ derived here from theme colors, never written as literals. Changing ``primaryCol
 theme file changes all of them.
 """
 
-import re
 from collections.abc import Callable
 from dataclasses import dataclass, fields
 from typing import Any, Literal
 
 import streamlit as st
 
-from litmetrics.ui.charts import ChartColors, ChartTheme, CompareColors, mix, with_alpha
+from litmetrics.ui.charts.colors import (
+    HEX_COLOR,
+    ChartColors,
+    ChartTheme,
+    CompareColors,
+    mix,
+    with_alpha,
+)
 
 type Mode = Literal["light", "dark"]
 # Reads a theme option by its full name ("theme.light.primaryColor"); None when it is not set.
 type Lookup = Callable[[str], Any]
 
 MODES: tuple[Mode, ...] = ("light", "dark")
-
-# The only color format the derived tones (``charts.mix``, ``charts.with_alpha``) can read.
-_HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 
 # Ends of the mixes that darken (light mode) or lighten (dark mode) a theme color. They are not
 # theme colors: they only set the direction of the mix.
@@ -121,7 +124,7 @@ def palette(mode: Mode, lookup: Lookup = st.get_option) -> Palette:
                 "(docs/styling.md lists the required options)."
             )
         colors = value if isinstance(value, list) else [value]
-        if bad := [c for c in colors if not _HEX_COLOR.fullmatch(str(c))]:
+        if bad := [c for c in colors if not HEX_COLOR.fullmatch(str(c))]:
             raise ValueError(
                 f"The theme sets {name} for {mode} mode as {bad[0]!r}. Write theme colors as "
                 "#rrggbb (docs/styling.md)."

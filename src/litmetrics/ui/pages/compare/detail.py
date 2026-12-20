@@ -8,10 +8,9 @@ from itertools import pairwise
 import pandas as pd
 import streamlit as st
 
-from litmetrics.config import CompareConfig
+from litmetrics.config import CompareConfig, ComputeConfig
 from litmetrics.core import compare
-from litmetrics.core.schema import SemanticType
-from litmetrics.ui import cache, charts, echarts, state, style, text, theme
+from litmetrics.ui import cache, charts, echarts, state, style, tables, text, theme
 from litmetrics.ui.pages.compare import shared
 
 _CFG = CompareConfig
@@ -28,49 +27,40 @@ _CHART_KEY = state.widget_key("compare_chart")
 # Height of the charts.
 _CHART_HEIGHT = "340px"
 _QUANTILES_HEIGHT = "260px"
-# Height (px) of the header of a table and of each of its rows, to fit tables to their rows.
-_HEADER_PX = 36
-_ROW_PX = 35
 
 
-def detail(pair: shared.Pair, row: pd.Series) -> None:
-    """Everything about one common column, laid out for the type it was compared as.
-
-    Args:
-        pair: The datasets compared.
-        row: Its row of ``compare.compare_columns``.
-    """
-    name = str(row["column"])
-    kind = SemanticType(row["compared_as"])
+def detail(pair: shared.Pair, change: compare.ColumnChange) -> None:
+    """Everything about one common column, laid out for the way it was compared."""
     result = cache.compare_column(
-        pair.a.dataset_id, pair.b.dataset_id, pair.a.dataset.df, pair.b.dataset.df, name, kind
+        pair.a.dataset_id, pair.b.dataset_id, pair.a.measured, pair.b.measured, change.name
     )
     with style.card("compare_detail"):
-        _header(row)
-        if result.value_kind is not None:
-            _distribution(result)
-            _sample_note(pair)
-        elif result.categories is not None:
-            _categories(result)
-        else:
-            _identifiers(result)
+        _header(change)
+        match result:
+            case compare.DistributionComparison():
+                _distribution(result)
+                _sample_note(pair)
+            case compare.CategoryComparison():
+                _categories(result)
+            case compare.IdentifierComparison():
+                _identifiers(result)
 
 
-def _header(row: pd.Series) -> None:
+def _header(change: compare.ColumnChange) -> None:
     """Name, type and measure on the left; verdict and distance on the right; then what the
     verdict means.
     """
-    verdict = row["verdict"]
+    verdict = change.verdict
     with st.container(horizontal=True, horizontal_alignment="distribute", key="compare_head"):
         with st.container(gap=None, width="stretch"):
-            st.subheader(text.md(row["column"]), anchor=False)
-            st.caption(f"{row['semantic_type']} · compared with {row['method']}")
+            st.subheader(text.md(change.name), anchor=False)
+            st.caption(f"{change.semantic_type} · compared with {change.method.label}")
         with st.container(
             horizontal=True, vertical_alignment="center", width="content", gap="medium"
         ):
             st.badge(verdict, color=shared.VERDICT_COLORS[verdict])
             with st.container(gap=None, width="content", key="compare_distance"):
-                st.markdown(f"**{row['distance']:.3f}**", text_alignment="right")
+                st.markdown(f"**{change.distance:.3f}**", text_alignment="right")
                 st.caption("distance", text_alignment="right")
     with st.container(key="compare_explain"):
         st.markdown(shared.VERDICT_TEXT[verdict])
@@ -79,7 +69,7 @@ def _header(row: pd.Series) -> None:
 # Distributions: numbers, dates and text lengths
 
 
-def _distribution(result: compare.ColumnComparison) -> None:
+def _distribution(result: compare.DistributionComparison) -> None:
     """Chart picked by the user and the table of measures."""
     if not result.hist_edges:
         st.info("The column has no values in A nor in B.")
@@ -99,79 +89,96 @@ def _distribution(result: compare.ColumnComparison) -> None:
     st.caption(_CHARTS[chart])
     if result.value_kind == "length":
         st.caption("Length of the values, in characters: the words themselves are not compared.")
-    kind = result.value_kind
-    colors = theme.compare_colors()
-    axis = charts.date_axis_formatter() if kind == "date" else None
-    # One key for the three charts: switching updates the same chart, the page does not jump.
-    key = f"compare_chart_{result.name}"
-    if chart == "Cumulative":
-        gap = result.gap
-        at = None if gap is None or pd.isna(gap.at) else gap.at
-        label = "" if at is None else f"Largest gap {gap.distance:.1%} at {shared.value(at, kind)}"
-        option = charts.compare_cdf_options(
-            list(result.cdf_x), list(result.cdf_a), list(result.cdf_b), at, label, colors, axis
-        )
-        echarts.show(option, key=key, height=_CHART_HEIGHT)
-    elif chart == "Quantiles":
-        table = result.quantiles
-        assert table is not None  # Set with value_kind.
-        texts_b = [
-            f"{shared.value(b, kind)} ({shared.change(c)})" if kind != "date" else
-            shared.value(b, kind)
-            for b, c in zip(table["b"], table["change"], strict=True)
-        ]  # fmt: skip
-        option = charts.compare_quantiles_options(
-            list(table["measure"]),
-            [float(v) for v in table["a"]],
-            [float(v) for v in table["b"]],
-            [shared.value(v, kind) for v in table["a"]],
-            texts_b,
-            colors,
-            axis,
-        )
-        echarts.show(option, key=key, height=_QUANTILES_HEIGHT)
-    else:
-        edges = result.hist_edges
-        labels = [
-            f"{shared.value(lo, kind)} to {shared.value(hi, kind)}" for lo, hi in pairwise(edges)
-        ]
-        option = charts.compare_histogram_options(
-            labels, list(result.hist_a), list(result.hist_b), colors
-        )
-        echarts.show(option, key=key, height=_CHART_HEIGHT)
-        with st.container(horizontal=True, horizontal_alignment="distribute"):
-            st.caption(shared.value(edges[0], kind), width="content")
-            st.caption(shared.value(edges[-1], kind), width="content")
+    draw = {"Cumulative": _cumulative, "Quantiles": _quantiles}.get(chart, _histogram)
+    draw(result)
     _measures(result)
 
 
-def _measures(result: compare.ColumnComparison) -> None:
+def _chart_key(result: compare.DistributionComparison) -> str:
+    """One key for the three charts: switching updates the same chart, so the page does not
+    jump."""
+    return f"compare_chart_{result.name}"
+
+
+def _axis_labels(result: compare.DistributionComparison) -> charts.Js | None:
+    """Labels of an axis of values: dates are seconds, the rest is written as it is."""
+    return charts.date_axis_formatter() if result.value_kind == "date" else None
+
+
+def _cumulative(result: compare.DistributionComparison) -> None:
+    """Share of rows below each value, with a line at the largest gap."""
+    gap = result.gap
+    at = None if pd.isna(gap.at) else gap.at
+    where = shared.value(gap.at, result.value_kind)
+    option = charts.compare_cdf_options(
+        list(result.cdf_x),
+        list(result.cdf_a),
+        list(result.cdf_b),
+        at,
+        "" if at is None else f"Largest gap {gap.distance:.1%} at {where}",
+        theme.compare_colors(),
+        _axis_labels(result),
+    )
+    echarts.show(option, key=_chart_key(result), height=_CHART_HEIGHT)
+
+
+def _quantiles(result: compare.DistributionComparison) -> None:
+    """Each percentile of A and of B, with its change but for dates."""
+    table, kind = result.quantiles, result.value_kind
+    changes = ["" if kind == "date" else f" ({shared.change(m.change)})" for m in table]
+    option = charts.compare_quantiles_options(
+        [m.label for m in table],
+        charts.QuantileDots([m.a for m in table], [shared.value(m.a, kind) for m in table]),
+        charts.QuantileDots(
+            [m.b for m in table],
+            [shared.value(m.b, kind) + c for m, c in zip(table, changes, strict=True)],
+        ),
+        theme.compare_colors(),
+        _axis_labels(result),
+    )
+    echarts.show(option, key=_chart_key(result), height=_QUANTILES_HEIGHT)
+
+
+def _histogram(result: compare.DistributionComparison) -> None:
+    """Share of rows per bin, with the ends of the axis written under it."""
+    ends = [shared.value(edge, result.value_kind) for edge in result.hist_edges]
+    option = charts.compare_histogram_options(
+        [f"{low} to {high}" for low, high in pairwise(ends)],
+        list(result.hist_a),
+        list(result.hist_b),
+        theme.compare_colors(),
+    )
+    echarts.show(option, key=_chart_key(result), height=_CHART_HEIGHT)
+    with st.container(horizontal=True, horizontal_alignment="distribute"):
+        st.caption(ends[0], width="content")
+        st.caption(ends[-1], width="content")
+
+
+def _measures(result: compare.DistributionComparison) -> None:
     """Mean, median, std. dev., min and max of A and B, their difference and change."""
     table = result.measures
-    assert table is not None  # Set with value_kind.
     kind = result.value_kind
     is_date = kind == "date"
 
     def side(key: str, v: float) -> str:
-        return shared.spread(v, kind) if key == "Std. dev." else shared.value(v, kind)
+        return shared.spread(v, kind) if key == "std" else shared.value(v, kind)
 
     shown = pd.DataFrame(
         {
-            "measure": table["measure"],
-            "a": [side(m, v) for m, v in zip(table["measure"], table["a"], strict=True)],
-            "b": [side(m, v) for m, v in zip(table["measure"], table["b"], strict=True)],
+            "measure": [m.label for m in table],
+            "a": [side(m.key, m.a) for m in table],
+            "b": [side(m.key, m.b) for m in table],
             # Differences of dates are widths: in days, like their std. dev.
-            "diff": [shared.difference(v, kind) for v in table["diff"]],
+            "diff": [shared.difference(m.diff, kind) for m in table],
             # Relative to a date (seconds since 1970) a change means nothing.
-            "change": ["—" if is_date else shared.change(v) for v in table["change"]],
+            "change": ["—" if is_date else shared.change(m.change) for m in table],
         }
     )
     right = "right"
     st.dataframe(
         shown,
         hide_index=True,
-        height=_HEADER_PX + _ROW_PX * len(shown),
-        row_height=_ROW_PX,
+        **tables.fitted(len(shown)),
         column_config={
             "measure": st.column_config.TextColumn("Measure"),
             "a": st.column_config.TextColumn("A", alignment=right),
@@ -186,7 +193,7 @@ def _measures(result: compare.ColumnComparison) -> None:
 
 def _sample_note(pair: shared.Pair) -> None:
     """Say that the distance, quantiles and charts come from a sample, when they do."""
-    n = _CFG.sample_rows
+    n = ComputeConfig.sample_rows
     if max(pair.a.dataset.n_rows, pair.b.dataset.n_rows) > n:
         st.caption(
             f":material/info: Distance, percentiles and charts computed on a random sample of "
@@ -197,15 +204,13 @@ def _sample_note(pair: shared.Pair) -> None:
 # Categories and identifiers
 
 
-def _categories(result: compare.ColumnComparison) -> None:
+def _categories(result: compare.CategoryComparison) -> None:
     """Share of each category in A and in B, and the change in percentage points."""
-    table = result.categories
-    assert table is not None
+    table = result.table
     st.dataframe(
         table,
         hide_index=True,
-        height=_HEADER_PX + _ROW_PX * len(table),
-        row_height=_ROW_PX,
+        **tables.fitted(len(table)),
         column_config={
             "category": st.column_config.TextColumn("Category", pinned=True),
             "pct_a": st.column_config.ProgressColumn(
@@ -220,21 +225,21 @@ def _categories(result: compare.ColumnComparison) -> None:
         },
     )
     note = "Share of the non-missing values of each side. A category missing from B is 0.0%."
-    if result.other_categories:
-        note += f" {result.other_categories:,} smaller categories not listed."
+    if result.others:
+        note += f" {result.others:,} smaller categories not listed."
     st.caption(note)
 
 
-def _identifiers(result: compare.ColumnComparison) -> None:
+def _identifiers(result: compare.IdentifierComparison) -> None:
     """Distinct values of each side and how many are in both."""
-    union = result.distinct_a + result.distinct_b - result.shared
+    ids = result.ids
     in_a, in_b, both = st.columns(3)
-    in_a.metric("Distinct in A", f"{result.distinct_a:,}", border=True)
-    in_b.metric("Distinct in B", f"{result.distinct_b:,}", border=True)
+    in_a.metric("Distinct in A", f"{ids.distinct_a:,}", border=True)
+    in_b.metric("Distinct in B", f"{ids.distinct_b:,}", border=True)
     both.metric(
         "In both",
-        f"{result.shared:,}",
-        f"{result.shared / union:.1%} of all the values" if union else None,
+        f"{ids.shared:,}",
+        f"{ids.shared / ids.union:.1%} of all the values" if ids.union else None,
         delta_color="off",
         delta_arrow="off",
         border=True,
@@ -274,7 +279,7 @@ Both KS and TVD read as "the share of the values that moved", so one rule gives 
 change** in between. With few rows, chance alone moves the distance: a small change between
 two small files may be noise.
 
-With more than {_CFG.sample_rows:,} rows, KS, percentiles and charts use a random sample of
-up to that many values per side. Counts, means, min and max are exact.
+With more than {ComputeConfig.sample_rows:,} rows, KS, percentiles and charts use a random
+sample of up to that many values per side. Counts, means, min and max are exact.
 """
         )

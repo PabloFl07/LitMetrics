@@ -150,7 +150,7 @@ def test_column_of_several_types_is_kept_as_text():
 
     Case: SQLite does not type columns, so pandas gives an ``object`` column of ints and
     strings; exporting it to Parquet or Feather fails ("Could not convert 'A-7'").
-    Affects: core/io/sqlite_loader.py (_mixed_to_text)
+    Affects: core/io/sqlite_loader.py, core/io/conversions.py (types_in, to_text)
     How: reads ``SQLITE_MIXED`` and checks the values, the missing one and ``changed``.
     """
     dataset = _load(SQLITE_MIXED)

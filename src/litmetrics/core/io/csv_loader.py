@@ -11,16 +11,39 @@ for later reads instead of giving them back. After reading a 569 MB file the pro
 """
 
 import io
+from dataclasses import dataclass
 from typing import Literal
 
 import pandas as pd
 import pyarrow as pa
 
 from litmetrics.core.io.base import LoadedDataset, ReadError, Source
-from litmetrics.core.io.sniffing import SAMPLE_BYTES, SEPARATORS, CsvOptions
 
 # Name of the format, shown to the user.
 FORMAT_NAME = "CSV"
+# First bytes looked at to tell how a file is written (``sniffing.py``) and whether it is text.
+# Enough for many rows of a wide file.
+SAMPLE_BYTES = 64 * 1024
+# Separators a file can have, with the name shown to the user.
+SEPARATORS = {",": "Comma (,)", ";": "Semicolon (;)", "\t": "Tab", "|": "Pipe (|)"}
+
+
+@dataclass(frozen=True)
+class CsvOptions:
+    """How to read a CSV file (guessed by ``sniffing.detect_options``). Frozen so it can be
+    hashed and used in cache keys.
+
+    Attributes:
+        separator: Character between two values.
+        encoding: Python name of the text encoding.
+        has_header: Whether the first row holds the column names.
+        decimal: Decimal mark of the numbers: "." or "," (European files, separated by ";").
+    """
+
+    separator: str = ","
+    encoding: str = "utf-8"
+    has_header: bool = True
+    decimal: str = "."
 
 
 class CsvLoader:

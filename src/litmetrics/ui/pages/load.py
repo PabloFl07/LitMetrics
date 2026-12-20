@@ -28,9 +28,9 @@ from streamlit.typing import UploadedFile
 
 from litmetrics.config import LoadConfig
 from litmetrics.core.io import formats
-from litmetrics.core.io.base import LoadedDataset, ReadError, Source
-from litmetrics.core.io.library import LibraryEntry
-from litmetrics.ui import cache, lists, reading, state, tables, text
+from litmetrics.core.io.base import LoadedDataset, Source
+from litmetrics.core.library import LibraryEntry
+from litmetrics.ui import cache, lists, reading, state, style, tables, text
 
 
 def load_page() -> None:
@@ -66,8 +66,7 @@ def _load(uploaded: UploadedFile) -> None:
     """Read ``uploaded`` and make it the active dataset. Show an error if it cannot be read.
 
     Steps: skip if this upload was already processed, or show its error if it already failed.
-    A file with several datasets is only listed and kept: ``reading.read_chosen_part`` reads
-    them. Any other is read here.
+    ``reading.open_upload`` does the rest.
     """
     source_id = uploaded.file_id
     # Checked before ``getvalue``, which copies the whole file on every call.
@@ -76,20 +75,8 @@ def _load(uploaded: UploadedFile) -> None:
             st.error(text.md(error))
         return
     state.mark_upload(source_id)
-    source = _source(uploaded)
-    try:
-        parts = formats.list_parts(source)
-    except ReadError as e:
-        state.set_read_error(source_id, str(e))
-        st.error(text.md(e))
-        return
-    if parts is not None:
-        state.set_multipart(source, parts)
-    elif (error := reading.read(source, None, source_id)) is not None:
+    if (error := reading.open_upload(_source(uploaded))) is not None:
         st.error(text.md(error))
-    else:
-        # A file of one dataset replaces the file with several: its list goes away.
-        state.clear_multipart()
 
 
 def _source(uploaded: UploadedFile) -> Source:
@@ -200,12 +187,7 @@ def _clear_cache() -> None:
 
 def _summary(dataset: LoadedDataset) -> None:
     """Rows, columns and format of the dataset, and how the file was read."""
-    # Keyed container: styles.css turns these metrics into cards.
-    with st.container(key="headline"):
-        rows, columns, file_format = st.columns(3)
-    rows.metric("Rows", f"{dataset.n_rows:,}", icon=":material/table_rows:", border=True)
-    columns.metric("Columns", dataset.n_cols, icon=":material/view_column:", border=True)
-    file_format.metric("Format", dataset.format, icon=":material/description:", border=True)
+    style.dataset_headline(dataset)
     if dataset.details:
         # Written by the loader of each format: the page does not know what they mean.
         # Values hold names from the file (tables, columns): shown as written.
@@ -226,9 +208,9 @@ def _parts() -> bool:
     Returns:
         Whether there is such a file (the list was drawn).
     """
-    if (multipart := state.get_multipart()) is None:
+    if (file := state.get_multipart()) is None:
         return False
-    source, parts = multipart
+    source, parts = file.source, file.parts
     if (error := reading.part_error()) is not None:
         st.error(text.md(error))
     active = reading.active_part()

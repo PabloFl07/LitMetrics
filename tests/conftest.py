@@ -13,6 +13,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 from fixtures import samples
+from fixtures.chart_limits import HINT_LIMITS
 
 from litmetrics.config import CleanConfig
 from litmetrics.core import visualize
@@ -66,4 +67,4 @@ def typed_schema() -> Schema:
 def chart_dataset() -> tuple[pd.DataFrame, visualize.ColumnHints]:
     """``samples.chart_frame`` typed as the Load page does it, and its ``column_hints``."""
     dataset, schema = prepare_dataset(LoadedDataset(samples.chart_frame(), "chart.csv", "CSV"))
-    return dataset.df, visualize.column_hints(dataset.df, schema)
+    return dataset.df, visualize.column_hints(dataset.df, schema, HINT_LIMITS)

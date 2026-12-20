@@ -19,7 +19,6 @@ The DataFrame is only read, never changed: it is the shared, cached dataset.
 
 import io
 import math
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import PurePath
@@ -30,12 +29,9 @@ import pyarrow.feather as pa_feather
 import pyarrow.parquet as pq
 from pandas.api import types as ptypes
 
+from litmetrics.core import files
 from litmetrics.core.io import csv_loader, feather_loader, parquet_loader
 from litmetrics.core.io.base import LoadedDataset
-
-# Characters Windows, macOS or Linux refuse in a file name: a table of a database can have
-# any name, and it becomes part of the file name.
-_UNSAFE_FILE_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
 @dataclass(frozen=True)
@@ -116,44 +112,19 @@ def export(df: pd.DataFrame, name: str) -> bytes:
     return export_format(name).write(df)
 
 
-def export_file_name(source_name: str, part: str | None, name: str) -> str:
-    """File name of the export: the source's name with the extension of format ``name``.
-
-    ``part`` is the dataset of a file with several (a table of a database), added to the name
-    so two tables of one file do not download as the same file: ``shop.db`` and ``orders``
-    give ``shop_orders.csv``.
-
-    Raises:
-        ValueError: No export format has that name.
-    """
-    return export_stem(source_name, part) + export_format(name).extension
-
-
-def export_stem(source_name: str, part: str | None) -> str:
-    """The name of the export without extension (``export_file_name``): what the export
-    dialog offers to edit."""
-    stem = PurePath(source_name).stem or "dataset"
-    return f"{stem}_{part}" if part else stem
-
-
 def typed_file_name(typed: str, name: str, fallback: str) -> str:
     """The file name for a name the user typed, with the extension of format ``name``.
 
     The extension is always added: one typed by hand (any export format's, in any case) is
     dropped first, so ``data.CSV`` exported as Parquet is ``data.parquet``. Characters some
     systems refuse become ``_``, and dots or spaces at the end go (Windows drops them). An
-    empty name is ``fallback`` (``export_stem``).
+    empty name is ``fallback`` (``files.source_stem``).
 
     Raises:
         ValueError: No export format has that name.
     """
     extension = export_format(name).extension
-    stem = typed.strip()
-    for fmt in EXPORT_FORMATS:
-        if stem.casefold().endswith(fmt.extension):
-            stem = stem[: -len(fmt.extension)]
-            break
-    stem = _UNSAFE_FILE_CHARS.sub("_", stem).rstrip(". ").strip()
+    stem = files.safe_stem(typed, tuple(fmt.extension for fmt in EXPORT_FORMATS))
     return (stem or fallback) + extension
 
 
@@ -226,7 +197,7 @@ def export_warnings(dataset: LoadedDataset, file_name: str) -> tuple[str, ...]:
 
     Args:
         dataset: The dataset to export, as loaded (with ``unparsed`` and ``changed``).
-        file_name: Name the file will be downloaded with (``export_file_name``).
+        file_name: Name the file will be downloaded with (``typed_file_name``).
 
     Returns:
         Messages for the user, most serious first: values written empty, values changed by
@@ -247,7 +218,7 @@ def export_warnings(dataset: LoadedDataset, file_name: str) -> tuple[str, ...]:
         f"{', '.join(columns)}: {note}, not as in the original file."
         for note, columns in by_note.items()
     )
-    if _UNSAFE_FILE_CHARS.search(file_name):
+    if files.has_unsafe_chars(file_name):
         messages.append(
             f"'{file_name}' has characters some systems refuse in file names: "
             "your browser may change them."

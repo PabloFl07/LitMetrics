@@ -1,6 +1,6 @@
 """Integration tests of the Visualization page through AppTest: the editor with its real state
-(``ui/state.py``), cache (``ui/cache.py``), data (``core/visualize/``) and look
-(``ui/chart_style.py``), on ``samples.chart_frame``.
+(``ui/state/``), cache (``ui/cache.py``), data (``core/visualize/``) and look
+(``ui/charts/builder.py``), on ``samples.chart_frame``.
 
 AppTest does not run the chart's JavaScript: what is checked is the editor, the notes and the
 table behind the chart. Elements of an earlier run are stale after ``.run()``, so they are
@@ -36,8 +36,7 @@ def test_every_kind_renders():
     """Every chart kind draws from the picker, with its own editor.
 
     Case: one kind raises in the page (an option its widgets do not have, a stale column).
-    Affects: ui/pages/visualize.py, ui/cache.py (chart_data), core/visualize/,
-    ui/chart_style.py
+    Affects: ui/pages/visualize/, ui/cache.py (chart_data), core/visualize/, ui/charts/builder.py
     How: picks each kind in turn and checks it stays picked.
     """
     at = _start()
@@ -49,7 +48,7 @@ def test_picking_a_used_column_swaps_the_axes():
     """Picking Y's column as X swaps the axes instead of drawing a column against itself.
 
     Case: the chart shows a "used twice" error after a normal click.
-    Affects: ui/pages/visualize.py (_swap_repeated, _data_controls)
+    Affects: ui/pages/visualize/data_controls.py (_swap_repeated, draw)
     How: sets the scatter X to the column of Y.
     """
     at = _pick(_start(), K.SCATTER)
@@ -65,7 +64,7 @@ def test_data_table_is_built_only_when_open():
     """The table behind the chart is drawn only with its expander open, without timings.
 
     Case: a closed expander still sends a 10,000 row table and CSV on every click.
-    Affects: ui/pages/visualize.py (_chart, _data_table), config.py (show_timings)
+    Affects: ui/pages/visualize/page.py (_chart, _data_table), config.py (show_timings)
     How: checks no dataframe is drawn, opens the expander through its key and checks again.
     """
     at = _pick(_start(), K.SCATTER)
@@ -83,7 +82,7 @@ def test_range_filter_takes_exact_ends_typed_in():
 
     Case: the slider alone cannot reach 41.237, the inputs and the slider disagree on the
     range the chart uses, or "From" above "To" leaves no row.
-    Affects: ui/pages/visualize.py (_range_filter, _range_scale, _range_from_slider,
+    Affects: ui/pages/visualize/filters.py (_range_filter, _range_scale, _range_from_slider,
     _range_from_inputs)
     How: filters ``a`` (decimals) typing both ends, then moves the slider; filters ``income``
     (integers) and checks its inputs hold integers.
@@ -115,7 +114,7 @@ def test_unfiltered_download_is_offered_only_with_filters():
 
     Case: after "N rows left out by the filters" there is no way to get the whole data, or
     the extra button makes the table drop the filters.
-    Affects: ui/pages/visualize.py (_data_table, _filters)
+    Affects: ui/pages/visualize/page.py (_data_table), ui/pages/visualize/filters.py (draw)
     How: opens the table of a bar chart of ``plan``, then adds a ``churn`` filter and reads
     the buttons and the counts of the table.
     """
@@ -137,7 +136,7 @@ def test_style_toggles_follow_the_kind():
     """Scatter has no "Value labels" toggle; bars do.
 
     Case: a toggle that does nothing for a kind is shown.
-    Affects: ui/pages/visualize.py (_style_controls, _STYLE_KEYS; ui/chart_style.py STYLE_KINDS)
+    Affects: ui/pages/visualize/ (_style_controls, _STYLE_KEYS; ui/charts/builder.py STYLE_KINDS)
     How: looks for the labels toggle with a scatter and with bars.
     """
     at = _start()
@@ -151,7 +150,7 @@ def test_switching_kinds_keeps_the_options_of_each():
 
     Case: Streamlit drops the state of widgets not drawn, so filled lines, bins and donut
     were reset by visiting another kind.
-    Affects: ui/pages/visualize.py, ui/state.py (kept_widget, restore_widget)
+    Affects: ui/pages/visualize/, ui/state/widgets.py (kept_widget, restore_widget)
     How: changes an option of line, histogram and pie, then goes back to each.
     """
     at = _pick(_start(), K.LINE)
@@ -168,7 +167,8 @@ def test_reset_forgets_the_options_of_the_current_kind_only():
     """Reset brings the current kind back to its start and leaves the others alone.
 
     Case: Reset clears every kind, or misses options remembered outside the widget state.
-    Affects: ui/pages/visualize.py (_reset, _kind_keys), ui/state.py (forget_widgets)
+    Affects: ui/pages/visualize/configuration.py (_reset), ui/pages/visualize/keys.py (kind_keys),
+    ui/state/widgets.py (forget_widgets)
     How: changes histogram bins and the line area, resets on line, and reads both.
     """
     at = _pick(_start(), K.HISTOGRAM)
@@ -185,7 +185,7 @@ def test_means_on_intervals_take_a_minimum_of_rows_and_never_stack():
 
     Case: series of means were stacked into sums no row has, and thin intervals could not be
     shown again once hidden.
-    Affects: ui/pages/visualize.py (_data_controls, _style_controls)
+    Affects: ui/pages/visualize/data_controls.py (draw), ui/pages/visualize/style_controls.py (draw)
     How: line of ``b`` on intervals of ``a`` split by ``plan``, with Mean and then Sum.
     """
     at = _pick(_start(), K.LINE)
@@ -206,7 +206,7 @@ def test_color_picker_only_for_one_series():
     """A single color is offered only while the chart has one series.
 
     Case: a color picked for one series silently recolors the first group of a split chart.
-    Affects: ui/pages/visualize.py (_style_controls)
+    Affects: ui/pages/visualize/style_controls.py (draw)
     How: bars without and with "Split by".
     """
     at = _pick(_start(), K.BAR)
@@ -220,7 +220,7 @@ def test_row_numbers_and_ids_are_not_offered_as_axes():
     """Row numbers and ids never become an axis, a value or a split.
 
     Case: ``row`` / ``id`` become axes, now that the filters list them.
-    Affects: ui/pages/visualize.py (_data_controls), core/visualize/ (column_hints)
+    Affects: ui/pages/visualize/data_controls.py (draw), core/visualize/hints.py (column_hints)
     How: checks every column selector of the bar chart editor.
     """
     at = _pick(_start(), K.BAR)
@@ -234,8 +234,9 @@ def test_filters_are_cards_on_any_column_and_can_be_removed():
 
     Case: only one filter of each type fits, columns that are no axis (free text, row
     numbers) cannot filter, or removing one filter drops the others.
-    Affects: ui/pages/visualize.py (_filters, _filter_card, _add_filter, _remove_filter),
-    ui/state.py (chart filters), core/visualize/ (column_hints, _filter_mask)
+    Affects: ui/pages/visualize/filters.py (draw, _filter_card, _add_filter, _remove_filter),
+    ui/state/ (chart filters), core/visualize/hints.py (column_hints), core/visualize/filters.py
+    (filter_mask)
     How: adds a filter on ``city`` values and one on a ``row`` range, then removes the first.
     """
     at = _pick(_start(), K.BAR)
@@ -258,7 +259,7 @@ def test_skipped_columns_are_not_offered():
     """A column skipped with "Skip columns" (shared with Profile) leaves every selector.
 
     Case: the page keeps offering a column the user skipped in Profile.
-    Affects: ui/skip.py, ui/pages/visualize.py, ui/state.py (skipped columns), ui/cache.py
+    Affects: ui/skip.py, ui/pages/visualize/, ui/state/ (skipped columns), ui/cache.py
     How: skips ``plan`` and checks the selectors and the "Not offered" caption.
     """
     at = _pick(_start(), K.BAR)
@@ -274,7 +275,8 @@ def test_loading_a_configuration_sets_the_editor():
 
     Case: the callback sets a widget after it was drawn (Streamlit raises), or the uploader
     keeps the file and loads it again on every run.
-    Affects: ui/pages/visualize.py (_load_config, _apply_config), ui/state.py (chart config)
+    Affects: ui/pages/visualize/configuration.py (_load_config, _apply_config), ui/state/ (chart
+    config)
     How: uploads a heatmap configuration with an unknown column and two filters (one card
     each), and reads the editor.
     """
@@ -310,7 +312,8 @@ def test_a_new_dataset_forgets_column_choices_but_keeps_the_look():
 
     Case: a column remembered from the previous dataset comes back on another one that
     happens to have it, or the chosen look is lost with every file.
-    Affects: ui/state.py (_reset_dependent_state, widget prefs), ui/pages/visualize.py
+    Affects: ui/state/dataset.py (_reset_dependent_state), ui/state/ (widget prefs),
+    ui/pages/visualize/
     How: picks 55 histogram bins and filled lines, loads another dataset, and reads both
     (the chart kind, a column choice too, starts over).
     """

@@ -1,8 +1,11 @@
 """Unit tests of the pure helpers of ``ui/cache.py``.
 
 The cached functions themselves run in the integration tests of the pages; here, the key of a
-view without some columns, which decides which cached results are shared.
+view without some columns, which decides which cached results are shared, and what is freed with
+a dataset.
 """
+
+import pandas as pd
 
 from litmetrics.ui import cache
 
@@ -28,3 +31,19 @@ def test_view_id_depends_on_the_set_of_skipped_columns_only():
     assert cache.view_id("abc", ["b", "a"]) == cache.view_id("abc", ["a", "b"])
     assert cache.view_id("abc", ["a"]) != cache.view_id("abc", ["b"])
     assert cache.view_id("abc", ["a"]).startswith("abc-skip-")
+
+
+def test_forgetting_a_dataset_frees_its_cleaner_only():
+    """Removing a dataset from memory also drops its cleaner, and no other.
+
+    Case: the cleaner stays cached with its checkpoints, whole copies of the data, so "Remove"
+    does not free the memory the user wanted back.
+    Affects: ui/cache.py (forget_dataset, cleaner)
+    How: asks for the cleaners of two datasets, forgets one and asks again.
+    """
+    df = pd.DataFrame({"a": [1, 2]})
+    gone, kept = cache.cleaner("forget-a", df), cache.cleaner("forget-b", df)
+    assert cache.cleaner("forget-a", df) is gone
+    cache.forget_dataset("forget-a")
+    assert cache.cleaner("forget-a", df) is not gone
+    assert cache.cleaner("forget-b", df) is kept

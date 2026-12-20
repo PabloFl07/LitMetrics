@@ -4,24 +4,29 @@ Feather V2 is the Arrow IPC file format, which is why ``.arrow`` files are read 
 The old Feather V1 is also read (pyarrow deprecates it but still reads it). Like Parquet, the
 file stores typed columns and there is nothing to detect: ``FeatherOptions`` is empty and only
 marks the format. Compressed files (LZ4, ZSTD) are decompressed by pyarrow. The bytes are read
-without a copy (``pa.BufferReader``) and converted by ``arrow_table.to_frame``.
+without a copy (``pa.BufferReader``) and converted by ``arrow_table.load_file``.
 
 Arrow IPC *streams* (``.arrows``, the other Arrow format) are not files and are not read.
 """
 
 from dataclasses import dataclass
 
-import pyarrow as pa
 import pyarrow.feather as feather
 
 from litmetrics.core.io import arrow_table
-from litmetrics.core.io.base import LoadedDataset, ReadError, Source
+from litmetrics.core.io.base import LoadedDataset, Source
 
 # Name of the format, shown to the user.
 FORMAT_NAME = "Feather"
 
 # First bytes of a Feather V2 / Arrow IPC file, and of a Feather V1 file.
 _MAGICS = (b"ARROW1", b"FEA1")
+_FORMAT = arrow_table.ArrowFormat(
+    FORMAT_NAME,
+    "a Feather (Arrow IPC) file",
+    lambda data: data.startswith(_MAGICS),
+    feather.read_table,
+)
 
 
 @dataclass(frozen=True)
@@ -44,26 +49,4 @@ class FeatherLoader:
             ReadError: The file is empty, is not a Feather file, is damaged, or has no rows or
                 no columns.
         """
-        name = source.name
-        if not source.data:
-            raise ReadError(f"'{name}' is empty.")
-        # Checked first: pyarrow's message for another format is "Not an Arrow file".
-        if not source.data.startswith(_MAGICS):
-            raise ReadError(f"'{name}' is not a Feather (Arrow IPC) file.")
-        try:
-            table = feather.read_table(pa.BufferReader(source.data))
-            changed = arrow_table.changes(table.schema)
-            df, details = arrow_table.to_frame(table)
-        # ArrowException: damaged or truncated file. OSError: pyarrow raises it for some
-        # truncated buffers.
-        except (pa.ArrowException, OSError) as e:
-            raise ReadError(f"'{name}' is damaged and cannot be read: {e}") from e
-        finally:
-            # R-L5: give back to the system what Arrow kept for the next read.
-            pa.default_memory_pool().release_unused()
-
-        if df.shape[1] == 0:
-            raise ReadError(f"'{name}' has no columns.")
-        if df.empty:
-            raise ReadError(f"'{name}' has no data rows.")
-        return LoadedDataset(df, name, FORMAT_NAME, details, changed=changed)
+        return arrow_table.load_file(source, _FORMAT)

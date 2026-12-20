@@ -25,6 +25,7 @@ from dataclasses import dataclass, replace
 
 import pandas as pd
 
+from litmetrics.core.io import conversions
 from litmetrics.core.io.base import (
     BINARY_AS_SIZE,
     MIXED_AS_TEXT,
@@ -124,7 +125,8 @@ class SqliteLoader:
         df.columns = [str(column) for column in df.columns]
         df, binary = _describe_blobs(df)
         # After the blobs: a BLOB column with numbers is mixed once its blobs are text.
-        df, mixed = _mixed_to_text(df)
+        mixed = tuple(c for c in df.columns if len(conversions.types_in(df[c])) > 1)
+        df = conversions.to_text(df, mixed)
         details = {PART_LABEL.lower(): table}
         if binary:
             details["binary columns"] = ", ".join(binary) + " (shown as their size)"
@@ -161,13 +163,12 @@ def _describe(connection: sqlite3.Connection, table: str, kind: str) -> str:
     try:
         # LIMIT 0 runs nothing, but the cursor still knows the columns.
         n_cols = len(connection.execute(f"SELECT * FROM {quoted} LIMIT 0").description)
-        columns = f"{n_cols} column{'' if n_cols == 1 else 's'}"
         if kind == "view":
-            return f"view · {columns}"
+            return f"view · {conversions.column_count(n_cols)}"
         n_rows = connection.execute(f"SELECT COUNT(*) FROM {quoted}").fetchone()[0]
     except sqlite3.DatabaseError:
         return "cannot be read"
-    return f"{n_rows:,} row{'' if n_rows == 1 else 's'} · {columns}"
+    return conversions.table_size(n_rows, n_cols)
 
 
 def _tables(connection: sqlite3.Connection, name: str) -> tuple[tuple[str, str], ...]:
@@ -197,42 +198,14 @@ def _describe_blobs(df: pd.DataFrame) -> tuple[pd.DataFrame, tuple[str, ...]]:
     Returns:
         The new DataFrame, and the names of the columns that had BLOB values.
     """
-    # BLOBs come as ``bytes`` in object columns. SQLite does not type its columns, so a
-    # column can mix them with other values: only the ``bytes`` are replaced.
-    binary = tuple(
-        column
-        for column in df.columns
-        # Text columns are ``str``: only ``object`` ones can hold bytes.
-        if df[column].dtype == object
-        and df[column].map(lambda value: isinstance(value, bytes)).any()
-    )
-    if not binary:
-        return df, ()
-    described = {
-        column: df[column].map(
-            lambda value: f"<{len(value):,} bytes>" if isinstance(value, bytes) else value
-        )
-        for column in binary
-    }
-    return df.assign(**described), binary
+    # BLOBs come as ``bytes``. SQLite does not type its columns, so a column can mix them with
+    # other values: only the ``bytes`` are replaced.
+    binary = tuple(column for column in df.columns if bytes in conversions.types_in(df[column]))
 
+    def described(value: object) -> object:
+        return conversions.size_text(len(value)) if isinstance(value, bytes) else value
 
-def _mixed_to_text(df: pd.DataFrame) -> tuple[pd.DataFrame, tuple[str, ...]]:
-    """Turn the columns whose values have several types into text. Missing stays missing.
-
-    Returns:
-        The new DataFrame, and the names of the columns turned into text.
-    """
-    mixed = tuple(
-        column
-        for column in df.columns
-        # A column of one plain type gets its own dtype: only ``object`` ones can mix.
-        if df[column].dtype == object and len(set(map(type, df[column].dropna()))) > 1
-    )
-    if not mixed:
-        return df, ()
-    text = {c: df[c].astype("str").where(df[c].notna()) for c in mixed}
-    return df.assign(**text), mixed
+    return df.assign(**{column: df[column].map(described) for column in binary}), binary
 
 
 def _quote(identifier: str) -> str:

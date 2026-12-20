@@ -56,7 +56,8 @@ def test_exported_file_reads_back_as_the_same_dataset(name, data, part, target):
     """
     dataset, schema = _read(name, data, part)
     exported = export.export(dataset.df, target)
-    back, back_schema = _read(export.export_file_name(name, part, target), exported)
+    file_name = "export" + export.export_format(target).extension
+    back, back_schema = _read(file_name, exported)
 
     assert [(c.name, c.semantic_type) for c in back_schema.columns] == [
         (c.name, c.semantic_type) for c in schema.columns

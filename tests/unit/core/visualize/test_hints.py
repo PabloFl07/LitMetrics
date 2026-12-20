@@ -6,9 +6,11 @@ holds the columns the chart builder must tell apart: a row number, an all-missin
 text, a placeholder date and a correlated pair.
 """
 
-from fixtures import samples
+from dataclasses import replace
 
-from litmetrics.config import VisualizeConfig
+from fixtures import samples
+from fixtures.chart_limits import HINT_LIMITS
+
 from litmetrics.core import visualize as viz
 from litmetrics.core.io.base import LoadedDataset
 from litmetrics.core.schema import prepare_dataset
@@ -50,7 +52,7 @@ def test_row_counter_is_left_out_but_an_integer_measure_is_not(chart_dataset):
 
     Case: an integer measure whose values are almost all distinct (incomes) is taken for an
     id, or a row counter is offered as an axis.
-    Affects: core/visualize/hints.py (column_hints, _is_row_number)
+    Affects: core/visualize/hints.py (column_hints), core/schema.py (is_row_number)
     How: checks ``row`` and ``id`` are left out with their reason and ``income`` is numeric.
     """
     _, hints = chart_dataset
@@ -59,21 +61,20 @@ def test_row_counter_is_left_out_but_an_integer_measure_is_not(chart_dataset):
     assert {"a", "b", "income"} <= set(hints.numeric)
 
 
-def test_best_pair_compares_only_the_configured_columns(monkeypatch):
-    """Only the first ``VisualizeConfig.pair_columns`` numeric columns are compared.
+def test_best_pair_compares_only_the_first_columns():
+    """Only the first ``HintLimits.pair_columns`` numeric columns are compared.
 
     Case: the correlation matrix of every numeric column (n²) on a wide dataset, or a
-    literal limit that ignores the config.
-    Affects: core/visualize/hints.py (column_hints, _best_pair), config.py (VisualizeConfig)
+    literal limit that ignores the one given.
+    Affects: core/visualize/hints.py (column_hints, _best_pair)
     How: with ``income, a, b`` in that order, the pair is ``income, a`` when only two are
     compared and ``a, b`` (the correlated one) when three are.
     """
     frame = samples.chart_frame()[["income", "a", "b"]]
     dataset, schema = prepare_dataset(LoadedDataset(frame, "pair.csv", "CSV"))
-    monkeypatch.setattr(VisualizeConfig, "pair_columns", 2)
-    assert viz.column_hints(dataset.df, schema).best_pair[:2] == ("income", "a")
-    monkeypatch.setattr(VisualizeConfig, "pair_columns", 3)
-    assert set(viz.column_hints(dataset.df, schema).best_pair[:2]) == {"a", "b"}
+    two, three = (replace(HINT_LIMITS, pair_columns=n) for n in (2, 3))
+    assert viz.column_hints(dataset.df, schema, two).best_pair[:2] == ("income", "a")
+    assert set(viz.column_hints(dataset.df, schema, three).best_pair[:2]) == {"a", "b"}
 
 
 def test_filters_offer_columns_the_chart_never_draws(chart_dataset):
@@ -81,31 +82,31 @@ def test_filters_offer_columns_the_chart_never_draws(chart_dataset):
 
     Case: a person cannot keep the rows of one city or of a range of ids because those
     columns are not offered for a chart, or an all-missing column gets a filter.
-    Affects: core/visualize/hints.py (column_hints, ColumnHints.filters, _filter_of_uncharted)
-    How: reads the filter type of each column of ``chart_frame``.
+    Affects: core/visualize/hints.py (column_hints, ColumnHints.offer, _uncharted_offer)
+    How: reads what a filter offers on each column of ``chart_frame``.
     """
     _, hints = chart_dataset
     assert hints.filter_columns == (
         "id", "a", "b", "plan", "churn", "city", "date", "row", "income"
     )  # fmt: skip
-    assert hints.filter_type("city") == "values" and "city" in hints.partial
-    assert hints.filter_type("plan") == "values" and "plan" not in hints.partial
-    assert hints.filter_type("row") == hints.filter_type("id") == "range"
-    assert hints.range_of("row") == (1.0, 3_000.0)
-    assert hints.filter_type("date") == "dates"
-    assert hints.filter_type("empty") is None
+    assert isinstance(hints.offer("city"), viz.Values) and hints.offer("city").partial
+    assert isinstance(hints.offer("plan"), viz.Values) and not hints.offer("plan").partial
+    assert isinstance(hints.offer("id"), viz.Numbers)
+    assert hints.offer("row") == viz.Numbers(1.0, 3_000.0, integer=True)
+    assert isinstance(hints.offer("date"), viz.Dates)
+    assert hints.offer("empty") is None
 
 
-def test_free_text_filter_lists_only_the_most_frequent_values(chart_dataset, monkeypatch):
-    """A free text column lists at most ``VisualizeConfig.filter_values`` values, most
+def test_free_text_filter_lists_only_the_most_frequent_values(chart_dataset):
+    """A free text column lists at most ``HintLimits.filter_values`` values, most
     frequent first.
 
     Case: an id or text column with millions of values sent whole to a multiselect.
-    Affects: core/visualize/hints.py (_filter_of_uncharted), config.py (VisualizeConfig)
+    Affects: core/visualize/hints.py (_uncharted_offer)
     How: limits the list to 5 and compares it with the top 5 of ``city``.
     """
     df, _ = chart_dataset
-    monkeypatch.setattr(VisualizeConfig, "filter_values", 5)
-    hints = viz.column_hints(df, prepare_dataset(LoadedDataset(df, "c.csv", "CSV"))[1])
+    schema = prepare_dataset(LoadedDataset(df, "c.csv", "CSV"))[1]
+    hints = viz.column_hints(df, schema, replace(HINT_LIMITS, filter_values=5))
     top = df["city"].value_counts().index[:5]
-    assert hints.values_of("city") == tuple(top)
+    assert hints.offer("city").listed == tuple(top)

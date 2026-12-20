@@ -51,7 +51,7 @@ def test_step_links_need_a_dataset(with_dataset, other_in_memory, expected):
     Case: the Profiling link stays enabled with no dataset (the user lands on an empty page), or
     stays disabled after a file is loaded (the user cannot move on from Home); Compare opens
     with a single dataset, or stays locked with a second one in memory.
-    Affects: ui/pages/home.py (_steps), ui/state.py (get_dataset), ui/cache.py
+    Affects: ui/pages/clean/steps_tab.py (draw), ui/state/dataset.py (get_dataset), ui/cache.py
     (cached_datasets)
     How: draws Home without a dataset, with ``QUALITY_CSV`` active, and with ``CSV_A`` also in
     memory, and reads ``disabled`` of each step link.

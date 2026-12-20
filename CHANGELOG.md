@@ -7,6 +7,24 @@ change behavior).
 
 ## [Unreleased]
 
+### Changed
+
+- One definition of each quality problem for every page (`core/quality.py`). Profile now counts as
+  duplicate the rows equal but for letter case and spaces, as Cleaning drops them, and Cleaning
+  reports a column with one value and gaps as constant, as Profile does (left alone by default).
+- "verdadero" / "falso" are read as a boolean column.
+- The measures of a numeric column read as plain numbers ("21,817", not "2.182e+04").
+- The tables of Compare have the row height of the others.
+- A chart configuration written by a newer version is refused with a message.
+- Removing a dataset from memory, or clearing the cache, also frees what Cleaning and Compare kept
+  of it.
+- Internal structure: the largest modules are now packages (`core/clean/detectors`,
+  `core/clean/ruleset`, `core/columns`, `core/compare`, `ui/state`, `ui/charts` and the pages).
+
+### Fixed
+
+- A pie of the sum of a column names its values after it ("Sum of income"), not "Rows".
+
 ## [0.7.0] - 2026-12-11
 
 ### Added

@@ -10,7 +10,8 @@ import codecs
 import pytest
 
 from litmetrics.core.io import sniffing
-from litmetrics.core.io.sniffing import CsvOptions, detect_options
+from litmetrics.core.io.csv_loader import CsvOptions
+from litmetrics.core.io.sniffing import detect_options
 
 
 def _rows(text: str, separator: str = ",") -> list[list[str]]:

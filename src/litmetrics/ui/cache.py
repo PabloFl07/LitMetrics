@@ -36,21 +36,24 @@ import streamlit as st
 from litmetrics.config import (
     CleanConfig,
     CompareConfig,
+    ComputeConfig,
     LoadConfig,
     ProfileConfig,
     VisualizeConfig,
 )
 from litmetrics.core import columns, compare, profile, visualize
-from litmetrics.core.clean.checkpoints import MemoryStore
+from litmetrics.core.clean.checkpoints import Checkpoints
 from litmetrics.core.clean.engine import Cleaner
 from litmetrics.core.clean.history import ReportHistory, SavedReport
 from litmetrics.core.io import formats
 from litmetrics.core.io.base import LoadedDataset, Source
-from litmetrics.core.io.library import DatasetLibrary, LibraryEntry
+from litmetrics.core.library import DatasetLibrary, LibraryEntry
 from litmetrics.core.schema import Schema, SemanticType, prepare_dataset
 
 _PROFILE_MAX = ProfileConfig.cache_max_datasets
-_WORKERS = ProfileConfig.workers
+_WORKERS = ComputeConfig.workers
+_SAMPLE = ComputeConfig.sample_rows
+_DETAIL = columns.DetailLimits(_SAMPLE, ProfileConfig.max_outlier_dots, ProfileConfig.text_examples)
 # Largest file (bytes) kept with its datasets in the library (``load_dataset``).
 _KEEP_FILE_BYTES = LoadConfig.keep_file_max_mb * 1024 * 1024
 
@@ -82,13 +85,13 @@ def load_dataset(
     _source: Source,
     options: formats.ReadOptions,
     part: str | None = None,
-    _parts: formats.Parts | None = None,
+    _file: formats.MultipartFile | None = None,
 ) -> tuple[LoadedDataset, Schema]:
     """Parse ``_source`` with ``options`` and type its columns, once per ``dataset_id``.
 
     ``options`` are the read options of the file (``formats.detect_options``), and choose the
     loader. ``part`` is the dataset of a file with several, to name it in the library, and
-    ``_parts`` the datasets of that file: with them the file is kept with the dataset (up to
+    ``_file`` that file with the list of them: it is kept with the dataset (up to
     ``LoadConfig.keep_file_max_mb``), so opening it from memory offers the other datasets.
 
     The result is kept in the library (``cached_datasets``), not in a Streamlit function
@@ -106,8 +109,7 @@ def load_dataset(
         return entry.dataset, entry.schema
     with st.spinner("Reading the file…", show_time=True):
         dataset, schema = prepare_dataset(formats.load(_source, options))
-    keep = _parts is not None and len(_source.data) <= _KEEP_FILE_BYTES
-    file = (_source, _parts) if keep else None
+    file = _file if len(_source.data) <= _KEEP_FILE_BYTES else None
     library.put(LibraryEntry.create(dataset_id, dataset, schema, part, datetime.now(), file))
     return dataset, schema
 
@@ -133,17 +135,25 @@ def cached_dataset(dataset_id: str) -> LibraryEntry | None:
 
 
 def forget_dataset(dataset_id: str) -> None:
-    """Drop ``dataset_id`` from memory, for every session.
+    """Drop ``dataset_id`` from memory, for every session, with what Compare kept of its columns
+    and its cleaner, whose checkpoints are whole copies of the data. A session that still has it
+    open gets a new cleaner, which gives the same result.
 
     Its Profile results stay until they are pushed out by newer ones: ``st.cache_data`` can only
     forget one entry given all its arguments.
     """
     _library().remove(dataset_id)
+    _kept_columns.clear(dataset_id)
+    # The second argument is not part of the key.
+    cleaner.clear(dataset_id, None)
 
 
 def clear_all() -> None:
-    """Drop every dataset and every computed result (Profile), for every session."""
+    """Drop every dataset and every computed result, for every session. The saved cleaning
+    reports stay: the user deletes them one by one."""
     _library().clear()
+    _kept_columns.clear()
+    cleaner.clear()
     st.cache_data.clear()
 
 
@@ -170,10 +180,9 @@ def correlation(
     names: tuple[str, ...],
     method: profile.CorrelationMethod,
     max_columns: int,
-    sample_rows: int,
 ) -> profile.CorrelationResult:
     """Correlation between the columns ``names`` (the numeric ones of the schema)."""
-    return profile.correlation_matrix(_df, method, max_columns, sample_rows, columns=names)
+    return profile.correlation_matrix(_df, method, max_columns, _SAMPLE, columns=names)
 
 
 # Profile: Columns tab
@@ -184,11 +193,10 @@ def numeric_stats(
     dataset_id: str,
     _df: pd.DataFrame,
     names: tuple[str, ...],
-    sample_rows: int,
     _unparsed: Mapping[str, int],
 ) -> pd.DataFrame:
     """Numeric table. ``_unparsed`` is ``LoadedDataset.unparsed`` of the same dataset."""
-    return columns.numeric_stats(_df, names, sample_rows, _WORKERS, unparsed=_unparsed)
+    return columns.numeric_stats(_df, names, _SAMPLE, _WORKERS, unparsed=_unparsed)
 
 
 @st.cache_data(
@@ -217,11 +225,10 @@ def text_stats(
     _df: pd.DataFrame,
     names: tuple[str, ...],
     schema: Schema,
-    sample_rows: int,
 ) -> pd.DataFrame:
     """Text and identifier table. Reuses the cached base pass."""
     base = base_profile(dataset_id, _df)
-    return columns.text_stats(_df, names, schema, base, sample_rows)
+    return columns.text_stats(_df, names, schema, base, _SAMPLE)
 
 
 @st.cache_data(max_entries=_PROFILE_MAX, show_spinner="Describing columns…", show_time=True)
@@ -229,14 +236,13 @@ def column_overview(
     dataset_id: str,
     _df: pd.DataFrame,
     schema: Schema,
-    sample_rows: int,
     _unparsed: Mapping[str, int],
 ) -> pd.DataFrame:
     """One row per column of ``schema``. Reuses the cached base pass and numeric table."""
     base = base_profile(dataset_id, _df)
     names = schema.names_of(columns.NUMERIC_TYPES)
-    numeric = numeric_stats(dataset_id, _df, names, sample_rows, _unparsed)
-    return columns.column_overview(_df, schema, base, numeric, sample_rows, _WORKERS)
+    numeric = numeric_stats(dataset_id, _df, names, _unparsed)
+    return columns.column_overview(_df, schema, base, numeric, _SAMPLE, _WORKERS)
 
 
 @st.cache_data(max_entries=ProfileConfig.cache_max_columns, show_spinner=False)
@@ -245,7 +251,6 @@ def inspect_column(
     _df: pd.DataFrame,
     name: str,
     kind: SemanticType,
-    sample_rows: int,
     _unparsed: Mapping[str, int],
     now: pd.Timestamp | None,
 ) -> tuple[pd.DataFrame, columns.ColumnDetail]:
@@ -262,15 +267,34 @@ def inspect_column(
         name,
         kind,
         base_profile(dataset_id, _df),
-        sample_rows=sample_rows,
+        _DETAIL,
         unparsed=_unparsed,
         now=now,
-        outlier_limit=ProfileConfig.max_outlier_dots,
-        n_examples=ProfileConfig.text_examples,
     )
 
 
 # Visualization
+
+
+_HINT_LIMITS = visualize.HintLimits(
+    pair_columns=VisualizeConfig.pair_columns,
+    correlation_sample=VisualizeConfig.correlation_sample,
+    filter_values=VisualizeConfig.filter_values,
+    filter_sample=VisualizeConfig.filter_sample,
+)
+_CHART_LIMITS = visualize.ChartLimits(
+    sample_rows=_SAMPLE,
+    max_points=VisualizeConfig.max_points,
+    max_line_points=VisualizeConfig.max_line_points,
+    auto_line_points=VisualizeConfig.auto_line_points,
+    max_categories=VisualizeConfig.max_categories,
+    max_shown_categories=VisualizeConfig.max_shown_categories,
+    max_slices=VisualizeConfig.max_slices,
+    max_series=VisualizeConfig.max_series,
+    max_outliers=VisualizeConfig.max_outliers,
+    trim_ratio=VisualizeConfig.trim_ratio,
+    trim_quantile=VisualizeConfig.trim_quantile,
+)
 
 
 @st.cache_data(max_entries=VisualizeConfig.cache_max_hints, show_spinner=False)
@@ -280,7 +304,7 @@ def column_hints(dataset_id: str, _df: pd.DataFrame, schema: Schema) -> visualiz
     Depends on the set of columns offered: pass ``view_id(dataset_id, skipped)`` with the
     DataFrame and schema without the skipped columns.
     """
-    return visualize.column_hints(_df, schema)
+    return visualize.column_hints(_df, schema, _HINT_LIMITS)
 
 
 @st.cache_data(max_entries=VisualizeConfig.cache_max_charts, show_spinner="Preparing the chart…")
@@ -292,7 +316,7 @@ def chart_data(dataset_id: str, _df: pd.DataFrame, spec: visualize.DataSpec) -> 
     Raises:
         ValueError: ``spec`` does not fit the dataset (``visualize.chart_data``). Not cached.
     """
-    return visualize.chart_data(_df, spec)
+    return visualize.chart_data(_df, spec, _CHART_LIMITS)
 
 
 # Clean
@@ -306,7 +330,7 @@ def cleaner(dataset_id: str, _df: pd.DataFrame) -> Cleaner:
     fast is the checkpoints the cleaner keeps between runs. Its runs take a lock, so two
     sessions on one dataset take turns.
     """
-    return Cleaner(_df, dataset_id, MemoryStore(CleanConfig.max_checkpoints), _WORKERS)
+    return Cleaner(_df, dataset_id, Checkpoints(CleanConfig.max_checkpoints), _WORKERS)
 
 
 @st.cache_resource
@@ -335,59 +359,49 @@ def clear_reports() -> None:
 # Compare
 
 
+@st.cache_resource(max_entries=CompareConfig.cache_max_datasets, show_spinner=False)
+def _kept_columns(dataset_id: str) -> compare.KeptColumns:
+    """Samples and counts of the columns of one dataset, filled as columns are compared.
+
+    ``cache_resource``: they are shared, not copied on every read, and bounded (R-C1).
+    """
+    return compare.KeptColumns(CompareConfig.kept_columns, _SAMPLE)
+
+
+def compare_side(
+    dataset_id: str, df: pd.DataFrame, schema: Schema, unparsed: Mapping[str, int]
+) -> compare.Side:
+    """A dataset as one side of a comparison, with what is already measured of it alone: its
+    numeric table is the one of Profile (same entry when no column is skipped there).
+    """
+    stats = numeric_stats(dataset_id, df, schema.names_of(columns.NUMERIC_TYPES), unparsed)
+    return compare.Side(df, schema, stats, _kept_columns(dataset_id))
+
+
 @st.cache_data(
     max_entries=CompareConfig.cache_max_pairs, show_spinner="Comparing columns…", show_time=True
 )
 def compare_columns(
-    id_a: str,
-    id_b: str,
-    _df_a: pd.DataFrame,
-    _df_b: pd.DataFrame,
-    schema_a: Schema,
-    schema_b: Schema,
-    names: tuple[str, ...],
-) -> pd.DataFrame:
+    id_a: str, id_b: str, _a: compare.Side, _b: compare.Side, names: tuple[str, ...]
+) -> tuple[compare.ColumnChange, ...]:
     """Distance and verdict of each column of ``names`` between A and B.
 
-    Measures of single columns: ``id_a`` and ``id_b`` are the ids of the whole datasets, as
-    for the Profile column tables. The order of the ids is part of the key: A is the reference.
+    The order of the ids is part of the key: A is the reference. A swap is another entry, but
+    computes only the distances: what depends on one side is kept with it.
     """
-    cfg = CompareConfig
-    return compare.compare_columns(
-        _df_a,
-        _df_b,
-        schema_a,
-        schema_b,
-        names,
-        sample_rows=cfg.sample_rows,
-        same_below=cfg.same_below,
-        large_above=cfg.large_above,
-        workers=_WORKERS,
-    )
+    thresholds = compare.Thresholds(CompareConfig.same_below, CompareConfig.large_above)
+    return compare.compare_columns(_a, _b, names, thresholds, _WORKERS)
 
 
 @st.cache_data(max_entries=CompareConfig.cache_max_columns, show_spinner=False)
 def compare_column(
-    id_a: str,
-    id_b: str,
-    _df_a: pd.DataFrame,
-    _df_b: pd.DataFrame,
-    name: str,
-    kind: SemanticType,
+    id_a: str, id_b: str, _a: compare.Side, _b: compare.Side, name: str
 ) -> compare.ColumnComparison:
-    """Detail of one common column, compared as ``kind`` (``compare.compare_column``).
+    """Detail of one common column (``compare.compare_column``).
 
     Computed when the column is opened, once per pair and column, like the inspector of
     Profile. Small, so many columns fit in the cache.
     """
     cfg = CompareConfig
-    return compare.compare_column(
-        _df_a,
-        _df_b,
-        name,
-        kind,
-        sample_rows=cfg.sample_rows,
-        bins=cfg.hist_bins,
-        cdf_points=cfg.cdf_points,
-        top_categories=cfg.top_categories,
-    )
+    size = compare.DetailSize(cfg.hist_bins, cfg.cdf_points, cfg.top_categories)
+    return compare.compare_column(_a, _b, name, size)

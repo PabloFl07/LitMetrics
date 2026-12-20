@@ -123,7 +123,7 @@ div[data-testid="stForm"] {
 }
 
 /* ---------- Compare ------------------------------------------------------------------------
- * Radius of the rows of the list and of the band of the detail (the rest in styles_base.css).
+ * Radius of the rows of the list and of the band of the detail (the rest in styles_pages.css).
  */
 [class*="st-key-compare_row"],
 .st-key-compare_explain {

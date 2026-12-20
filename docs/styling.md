@@ -18,7 +18,7 @@ app.py ──► style.apply()   (every rerun, before the page draws anything)
               │
               ├── theme.css_variables()  ──► :root { --lm-*: light-dark(<light>, <dark>) }
               └── style.stylesheets(n)   ──► ui/styles/styles_base.css + styles_clean.css
-                                             + the variant's own
+                                             + styles_pages.css + the variant's own
               │
               ▼
         one <style> block through st.html
@@ -31,7 +31,7 @@ Two layers, with a strict split:
 | Theme | `src/litmetrics/ui/themes/theme_<n>.toml` | Colors (both modes), fonts, font sizes, radii, padding, widget borders |
 | Stylesheet | `src/litmetrics/ui/styles/` | Only what the theme cannot set: shadows, cards, tab weight, the active nav link, focus rings... |
 
-Charts follow the theme too: builders in `ui/charts.py` take `theme.chart_colors()` and
+Charts follow the theme too: builders in `ui/charts/` take `theme.chart_colors()` and
 `echarts.show` applies `theme.chart_theme()` (palette and font).
 
 ## Style variants
@@ -46,7 +46,8 @@ A variant is a theme file plus a stylesheet with the same number.
 | 3 | Canvas Navy: BI canvas, white cards on a gray page | `theme_3.toml` | `styles_3.css` | yes |
 | 4 | The original LitMetrics look (Inter), kept as it was | `theme_4.toml` | `styles_4.css` | no |
 
-Every variant also loads `styles_clean.css`, the rules of the Cleaning page (below).
+Every variant also loads the rules of single pages, `styles_clean.css` and `styles_pages.css`
+(below).
 
 Pick one:
 
@@ -135,14 +136,13 @@ All in `src/litmetrics/ui/styles/`. `style.apply()` reads each file once per pro
 1. `styles_base.css`: rules every one of variants 0 to 3 writes the same way (top navigation,
    focus rings, KPI cards, cards, tabs, buttons, file uploader, expanders, numbers
    in widgets).
-2. The variant's own stylesheet: only what it does differently. With the same selector, it wins
-   over the base.
+2. `styles_clean.css` (Cleaning) and `styles_pages.css` (Visualization and Compare): the rules
+   of the elements of those pages, the same in every variant.
+3. The variant's own stylesheet: only what it does differently. With the same selector, it wins
+   over the others.
 
-Variants in `StyleConfig.standalone_variants` (4) skip `styles_base.css`.
-
-Every variant, standalone ones too, loads `styles_clean.css` (the Cleaning page) after the
-base and before its own stylesheet, so the page has one copy of its rules
-(`test_no_stylesheet_repeats_a_cleaning_rule`).
+Variants in `StyleConfig.standalone_variants` (4) skip `styles_base.css`, but load those of the
+pages, so each of those rules is written once (`test_no_stylesheet_repeats_a_rule_of_a_page`).
 
 ### Rules
 
@@ -183,20 +183,26 @@ A new selector of this kind goes in this table, with what it reaches and why.
 | Selector | Element | Drawn by |
 | --- | --- | --- |
 | `[class*="st-key-card_"]` | Bordered card containers | `style.card(name)` |
-| `.st-key-headline` | Row of metrics shown as KPI cards | Load, Profiling and Cleaning pages |
+| `.st-key-headline` | Row of metrics shown as KPI cards | `style.headline(...)`: Home, Load, Profiling, Cleaning, Compare |
 | `.st-key-inspector` | Column inspector of Profile | Profile page |
 | `[class*="st-key-measure_card_"]` | Measure groups of the inspector | Profile page |
 | `[class*="st-key-viz_range_ends_"]` | "From" / "To" of a range filter, without +/- | Visualization page |
+| `.st-key-compare_summary`, `.st-key-compare_swap` | Value of A inside the summary cards; the swap button | Compare page |
+| `[class*="st-key-compare_row"]`, `[class*="st-key-compare_pick_"]` | Row of the columns list (`compare_rowsel_` when picked) and the invisible button over it | Compare page |
+| `.st-key-compare_panel_footer`, `.st-key-compare_only_b` | Columns only in one side | Compare page |
+| `.st-key-compare_distance`, `.st-key-compare_explain` | Distance of the column shown, and what its verdict means | Compare page |
 | `.st-key-clean_side` | Side panel kept in view while the steps scroll (its column and the `stLayoutWrapper` around it), with room on the right for its scrollbar; its `.st-key-headline` cards are compact, with the delta beside the value | Cleaning page |
 | `.st-key-clean_ruleset_box` | Ruleset box (an expander): its header label as a flex row, the name of the ruleset in use (bold) on the left and the "Edited" badge at its end | Cleaning page |
 | `.st-key-clean_rules_edit`, `.st-key-clean_column_rules_edit` | Edit buttons of the general and the column rules, in the accent color | Cleaning page |
-| `[class*="st-key-clean_general_rule_"]` | Card of one general rule: its sentence (`core/clean/phrasing.py`), compact, muted, with its verb and values (`strong`) in the text color at weight 500; at its right edge, a dot (`::after`): green while the rule is active, yellow when it matches nothing (`clean_general_rule_idle_<i>`), gray when it is turned off (`clean_general_rule_off_<i>`) | Cleaning page |
+| `[class*="st-key-clean_general_rule_"]` | Card of one general rule: its sentence (`ui/phrasing.py`), compact, muted, with its verb and values (`strong`) in the text color at weight 500; at its right edge, a dot (`::after`): green while the rule is active, yellow when it matches nothing (`clean_general_rule_idle_<i>`), gray when it is turned off (`clean_general_rule_off_<i>`) | Cleaning page |
 | `[class*="st-key-clean_column_rule_"]` | Card of one column rule, as a general rule's (`clean_column_rule_idle_<i>`, `clean_column_rule_off_<i>`) | Cleaning page |
 | `.st-key-clean_rules_empty`, `.st-key-clean_column_rules_empty` | No general / column rules yet: a dashed zone, as the file uploader's | Cleaning page |
 | `[class*="st-key-w_clean_step_"]`, `[class*="st-key-w_clean_rule_step_"]` | Expander of a step or rule of the feed: its header label as a flex row, title on the left (bold; for a rule, its sentence in an `em`, not italic, with the colors of its card), a finding's ending in what it touches ("· 24 cells", not bold; "· ~~30~~ 24 cells", with the 30 struck through, when earlier steps changed the amount), and tags on the right (from the right: what became of it, who decided if anyone did, "2!" when 2 earlier steps changed its result) | Cleaning page |
 | `[class*="st-key-w_clean_action_"]` | Action selector of a step of the feed: compact (30 px high), with Reset beside it, both on the right | Cleaning page |
 
-Renaming one of these keys in a page breaks its style silently: search the stylesheets first.
+Renaming one of these keys in a page leaves its rules without an element, with no error on the
+page. `test_every_key_a_stylesheet_targets_exists` fails when that happens: it looks in `ui/`
+for a text that can build each key, f-strings included.
 
 ### Streamlit elements we style
 

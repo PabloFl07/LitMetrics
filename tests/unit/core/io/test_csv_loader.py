@@ -8,8 +8,7 @@ import pandas as pd
 import pytest
 
 from litmetrics.core.io.base import ReadError, Source
-from litmetrics.core.io.csv_loader import CsvLoader
-from litmetrics.core.io.sniffing import CsvOptions
+from litmetrics.core.io.csv_loader import CsvLoader, CsvOptions
 
 
 def _load(data: bytes, options: CsvOptions | None = None):
@@ -112,7 +111,7 @@ def test_says_how_the_file_was_read():
     """``details`` names separator, encoding, decimal mark and header in words.
 
     Case: the Load page shows ``\\t`` or ``None`` instead of something a user can read.
-    Affects: core/io/csv_loader.py (details), shown by ui/pages/load.py
+    Affects: core/io/base.py (details), shown by ui/pages/load.py
     How: reads a tab-separated file without header and compares format and details.
     """
     dataset = _load(b"1\tx\n2\ty\n", CsvOptions(separator="\t", has_header=False))

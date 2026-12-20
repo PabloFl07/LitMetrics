@@ -17,12 +17,11 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from litmetrics.core.clean import values as vals
 from litmetrics.core.clean.ops import Op
+from litmetrics.core.measures import run_lengths, value_counts
 from litmetrics.core.parallel import map_columns
+from litmetrics.core.values import kind_of
 
-# Kinds of column, from its dtype: what a ruleset selector names (``select.type``).
-KINDS = ("number", "text", "category", "date", "boolean", "other")
 # A mean is "representative" when it is this close to the median, in robust standard
 # deviations (MAD x 1.4826): a symmetric column without a long tail, where filling with the
 # mean does not move the center.
@@ -52,7 +51,7 @@ class ColumnStats:
 
     Attributes:
         name: Column name.
-        kind: One of ``KINDS``.
+        kind: One of ``values.KINDS``.
         rows: Rows of the dataset.
         missing: Missing values.
         distinct: Distinct values present.
@@ -108,29 +107,12 @@ class ColumnStats:
                 return getattr(self, name)
 
 
-def kind_of(column: pd.Series) -> str:
-    """The kind of ``column`` (``KINDS``) from its dtype."""
-    if pd.api.types.is_bool_dtype(column):
-        return "boolean"
-    if vals.is_number(column):
-        return "number"
-    if vals.is_date(column):
-        return "date"
-    if vals.is_category(column):
-        return "category" if vals.is_text(column) else "other"
-    if vals.is_text(column):
-        return "text"
-    return "other"
-
-
 def column_stats(column: pd.Series) -> ColumnStats:
     """Compute the statistics of one column. Missing-only and empty columns give zeros."""
     name, kind, rows = str(column.name), kind_of(column), len(column)
     missing = int(column.isna().sum())
     if kind in ("text", "category", "boolean"):
-        counts = column.value_counts(dropna=True, sort=True)
-        counts = counts[counts > 0]  # unused categories
-        counts.index = counts.index.astype("str")
+        counts = value_counts(column)
         top = float(counts.iloc[0] / counts.sum()) if len(counts) else 0.0
         return ColumnStats(name, kind, rows, missing, len(counts), top, counts=counts)
     if kind == "number":
@@ -156,10 +138,9 @@ def _number_stats(column: pd.Series, name: str, rows: int, missing: int) -> Colu
     center = values[(values >= low) & (values <= high)]
     skew = float(pd.Series(center).skew()) if center.size > 2 else 0.0
     # Distinct and top share from the sorted values: runs of equal values, no hash table.
-    starts = np.flatnonzero(np.diff(values, prepend=np.nan) != 0)
-    runs = np.diff(np.append(starts, values.size))
+    runs = run_lengths(values)
     return ColumnStats(
-        name, "number", rows, missing, int(starts.size), float(runs.max() / values.size),
+        name, "number", rows, missing, int(runs.size), float(runs.max() / values.size),
         min=float(values[0]), max=float(values[-1]), mean=float(values.mean()), median=median,
         mad=mad, skew=0.0 if np.isnan(skew) else skew,
         nonnegative_share=float((values >= 0).mean()),

@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from litmetrics.config import ProfileConfig
+from litmetrics.config import ComputeConfig
 from litmetrics.core import columns as cols
 from litmetrics.core import profile
 from litmetrics.core.io.base import Source, compute_dataset_id
@@ -95,7 +95,7 @@ def main() -> None:
         write_dataset(args.csv, args.rows)
 
     data = args.csv.read_bytes()
-    sample_rows, workers = ProfileConfig.sample_rows, ProfileConfig.workers
+    sample_rows, workers = ComputeConfig.sample_rows, ComputeConfig.workers
     print(f"{args.csv}: {len(data) / 2**20:,.0f} MB, {workers} workers\n")
 
     options = step("detect_options", lambda: detect_options(data))

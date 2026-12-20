@@ -6,11 +6,13 @@ import dataclasses
 import math
 from datetime import UTC, datetime
 
+from litmetrics.config import CompareConfig
+from litmetrics.core import compare
 from litmetrics.core.compare import ValueKind, Verdict
 from litmetrics.core.io.base import LoadedDataset
-from litmetrics.core.io.library import LibraryEntry
-from litmetrics.core.schema import Schema
-from litmetrics.ui import cache, state
+from litmetrics.core.library import LibraryEntry
+from litmetrics.ui import cache, opened, state, text
+from litmetrics.ui.opened import OpenDataset
 
 # Streamlit color of each verdict: the dot of the list, the badge of the detail.
 VERDICT_COLORS: dict[Verdict, str] = {
@@ -18,11 +20,15 @@ VERDICT_COLORS: dict[Verdict, str] = {
     "Small change": "yellow",
     "Large change": "red",
 }
-# What each verdict means, under the header of the detail.
+# What each verdict means, under the header of the detail. The thresholds are the shares of the
+# verdict itself (``CompareConfig``).
 VERDICT_TEXT: dict[Verdict, str] = {
-    "Same": "Less than 5% of the values moved: B looks like A in this column.",
-    "Small change": "Between 5% and 15% of the values moved: B leans one way, worth a look.",
-    "Large change": "More than 15% of the values moved: this column is not the same data in B.",
+    "Same": f"Less than {CompareConfig.same_below:.0%} of the values moved: B looks like A in "
+    "this column.",
+    "Small change": f"Between {CompareConfig.same_below:.0%} and {CompareConfig.large_above:.0%} "
+    "of the values moved: B leans one way, worth a look.",
+    "Large change": f"More than {CompareConfig.large_above:.0%} of the values moved: this column "
+    "is not the same data in B.",
 }
 # Seconds in a day, to write differences between dates.
 _DAY = 86_400
@@ -33,22 +39,21 @@ TIMES = "\u00d7"
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
-class Side:
-    """One dataset of the pair.
+class Side(OpenDataset):
+    """One dataset of the pair, whole: skipped columns are compared too.
 
     Attributes:
-        dataset_id: Id of the whole dataset: key of every cached result.
-        dataset: The dataset. Shared: never modify it.
-        schema: Its semantic types.
         label: Name shown to the user (``LibraryEntry.label``).
         active: Whether it is the active dataset of the session.
     """
 
-    dataset_id: str
-    dataset: LoadedDataset
-    schema: Schema
     label: str
     active: bool
+
+    @property
+    def measured(self) -> compare.Side:
+        """This side for ``core/compare``, with the results kept of its dataset."""
+        return cache.compare_side(self.dataset_id, self.df, self.schema, self.dataset.unparsed)
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
@@ -61,11 +66,10 @@ class Pair:
 
 def active_side() -> Side:
     """The active dataset as a side of the pair."""
-    dataset_id = state.require_dataset_id()
-    entry = cache.cached_dataset(dataset_id)
-    dataset = state.require_dataset()
-    label = entry.label if entry is not None else dataset.name
-    return Side(dataset_id, dataset, state.require_schema(), label, active=True)
+    whole = opened.active()
+    entry = cache.cached_dataset(whole.dataset_id)
+    label = entry.label if entry is not None else whole.dataset.name
+    return Side(whole.dataset_id, whole.dataset, whole.schema, label, active=True)
 
 
 def other_side(entry: LibraryEntry) -> Side:
@@ -92,7 +96,7 @@ def value(v: float, kind: ValueKind | None = "number") -> str:
         return "—"
     if kind == "date":
         return datetime.fromtimestamp(v, UTC).strftime("%Y-%m-%d")
-    return _number(v)
+    return text.number(v)
 
 
 def spread(v: float, kind: ValueKind | None) -> str:
@@ -111,7 +115,7 @@ def difference(v: float, kind: ValueKind | None) -> str:
     sign = "+" if v > 0 else MINUS
     if kind == "date":
         return f"{sign}{abs(v) / _DAY:,.1f} days"
-    return sign + _number(abs(v))
+    return sign + text.number(abs(v))
 
 
 def change(v: float) -> str:
@@ -121,10 +125,3 @@ def change(v: float) -> str:
     if round(v * 100, 1) == 0:
         return "±0.0%"
     return f"{v * 100:+.1f}%".replace("-", MINUS)
-
-
-def _number(v: float) -> str:
-    """Whole numbers from 1,000 on ("192,255"), else up to four significant digits."""
-    if abs(v) >= 1000:
-        return f"{v:,.0f}"
-    return f"{v:,.4g}"

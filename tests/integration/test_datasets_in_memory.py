@@ -1,7 +1,7 @@
 """Integration tests of the datasets kept in memory: the list of the Load page and the sidebar.
 
 Every file read is kept in a library shared by all sessions (``ui/cache.py`` over
-``core/io/library.py``). The Load page lists them (open, remove, clear all); the sidebar
+``core/library.py``). The Load page lists them (open, remove, clear all); the sidebar
 switches between them, and between the tables or sheets of the open file. ``run_app`` draws
 both, as app.py does, and starts each test with an empty library.
 """
@@ -59,7 +59,7 @@ def test_load_lists_every_dataset_read_with_its_size():
     """Every file read is listed, most recent first, with its size and the total.
 
     Case: the second upload replaces the first in the list, or sizes are missing.
-    Affects: ui/pages/load.py (_cached_datasets, _cached_row), ui/cache.py, core/io/library.py
+    Affects: ui/pages/load.py (_cached_datasets, _cached_row), ui/cache.py, core/library.py
     How: uploads two files and checks the Open buttons (the active one disabled) and captions.
     """
     at = _with_two_datasets()
@@ -72,7 +72,7 @@ def test_open_makes_a_cached_dataset_active_without_reading():
     """Opening a dataset from memory makes it active; the file in the uploader does not return.
 
     Case: the next rerun sees the file still in the uploader and makes it active again.
-    Affects: ui/pages/load.py (_open_cached, _load), ui/state.py (switch_dataset)
+    Affects: ui/pages/load.py (_open_cached, _load), ui/state/dataset.py (switch_dataset)
     How: with B active, opens A, checks its metrics, reruns, and checks A is still active.
     """
     at = _with_two_datasets()
@@ -90,7 +90,7 @@ def test_remove_active_dataset_leaves_none():
     """Removing the active dataset leaves the session without one.
 
     Case: the removed dataset stays active (memory not freed) or another one is opened silently.
-    Affects: ui/pages/load.py (_remove_cached), ui/cache.py (forget_dataset), ui/state.py
+    Affects: ui/pages/load.py (_remove_cached), ui/cache.py (forget_dataset), ui/state/
     How: removes B (active) and checks no dataset and one entry left.
     """
     at = _with_two_datasets()
@@ -135,7 +135,7 @@ def test_clear_cache_closes_the_open_file():
     """Clearing the cache also closes the open database.
 
     Case: the bytes of a large database stay in the session after "Clear cache".
-    Affects: ui/pages/load.py (_clear_cache), ui/state.py (close_multipart)
+    Affects: ui/pages/load.py (_clear_cache), ui/state/source.py (close_multipart)
     How: uploads ``TOWN_DB``, clears, reruns, and checks the file and dataset are gone.
     """
     at = upload(start_app(), "town.db", samples.TOWN_DB)
@@ -153,7 +153,7 @@ def test_sidebar_lists_datasets_and_shows_active():
     """The sidebar lists the datasets in memory by name, most recent first, on the active one.
 
     Case: the selector shows ids instead of names, or not the active dataset.
-    Affects: ui/sidebar.py (_dataset_switcher), ui/state.py (sync_switcher)
+    Affects: ui/sidebar.py (_dataset_switcher), ui/state/dataset.py (sync_switcher)
     How: uploads two files and reads the selector.
     """
     at = _with_two_datasets()
@@ -167,7 +167,7 @@ def test_sidebar_switches_the_active_dataset():
     """Picking a dataset in the sidebar makes it active.
 
     Case: the selector changes but the page keeps showing the previous dataset.
-    Affects: ui/sidebar.py (_on_switch), ui/state.py (switch_dataset)
+    Affects: ui/sidebar.py (_on_switch), ui/state/dataset.py (switch_dataset)
     How: selects ``first.csv`` and checks the active dataset.
     """
     at = _with_two_datasets()
@@ -248,7 +248,7 @@ def test_table_opened_from_memory_brings_back_its_tables():
     has no table selector; or, with it back, picking another table makes the CSV still in the
     uploader look new, and it is read again over the table picked.
     Affects: ui/sidebar.py (_on_switch, _part_switcher), ui/reading.py (open_kept),
-    ui/state.py (reopen_multipart, upload_changed), ui/cache.py (load_dataset)
+    ui/state/source.py (reopen_multipart, upload_changed), ui/cache.py (load_dataset)
     How: uploads ``TOWN_DB`` then ``CSV_A`` (left in the uploader), switches back to
     ``town.db / cities`` in the sidebar, then picks ``people`` there.
     """

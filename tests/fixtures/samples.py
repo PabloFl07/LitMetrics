@@ -208,7 +208,7 @@ SHEET_AND_BLANK = files.xlsx({"Sales": [["a"], [1]], "Blank": []})
 
 
 # ---------------------------------------------------------------------------------------------
-# DataFrames for core/profile.py and core/columns.py
+# DataFrames for core/profile.py and core/columns
 
 
 def quality_frame() -> pd.DataFrame:

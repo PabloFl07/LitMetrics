@@ -22,7 +22,8 @@ import numpy as np
 import pandas as pd
 from pandas.api import types as ptypes
 
-from litmetrics.core.clean import values as vals
+from litmetrics.core import quality
+from litmetrics.core import values as vals
 
 # A value an operation stores: numbers, text, booleans, dates as ISO text, or missing.
 type Scalar = float | int | str | bool | None
@@ -529,38 +530,7 @@ class DropDuplicates(Op):
     drops_rows: ClassVar[bool] = True
 
     def apply(self, df: pd.DataFrame) -> pd.DataFrame:
-        return _keep_rows(df, ~duplicated_rows(df))
-
-
-def duplicated_rows(df: pd.DataFrame) -> np.ndarray:
-    """True on each row equal to an earlier one, ignoring case and spaces in text.
-
-    Compared on integer codes per column (``values.normalized_codes``), not on the values, in
-    two passes: rows equal on the cheap columns (all but text with many distinct values) are
-    the only candidates, since comparing fewer columns can only find more duplicates. The
-    costly normalization of a text column of 1 M distinct values then runs on a few rows.
-    """
-    if df.shape[1] == 0 or df.empty:
-        return np.zeros(len(df), dtype=bool)
-    cheap = [n for n in df.columns if not _costly_text(df[n])]
-    if len(cheap) == df.shape[1] or not cheap:
-        return _duplicated_codes(df).to_numpy()
-    candidates = _duplicated_codes(df[cheap], keep=False).to_numpy()
-    out = np.zeros(len(df), dtype=bool)
-    if candidates.any():
-        positions = np.flatnonzero(candidates)
-        out[positions] = _duplicated_codes(df.iloc[positions]).to_numpy()
-    return out
-
-
-def _costly_text(column: pd.Series) -> bool:
-    """A text column not stored as categories: its distinct values may be as many as its rows."""
-    return vals.is_text(column) and not vals.is_category(column)
-
-
-def _duplicated_codes(df: pd.DataFrame, keep: str | bool = "first") -> pd.Series:
-    codes = pd.DataFrame({i: vals.normalized_codes(df[n]) for i, n in enumerate(df.columns)})
-    return codes.duplicated(keep=keep)  # type: ignore[arg-type]
+        return _keep_rows(df, ~quality.duplicated_rows(df))
 
 
 # ---------------------------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-"""Unit tests of ``core/clean/ruleset.py``: reading, validating, matching, writing and saving
+"""Unit tests of ``core/clean/ruleset/``: reading, validating, matching, writing and saving
 rulesets (JSON files with general rules, column rules and limits). Unit level."""
 
 import json
@@ -75,7 +75,7 @@ def test_invalid_ruleset_is_refused_with_the_reason(data, message):
     Case: a typo in an action or measure silently making a rule never match, a condition on
     ``value`` that would raise inside the engine (text compared with numbers, an ordered
     comparison of categories, a broken pattern), or a column rule that would raise.
-    Affects: core/clean/ruleset.py (ruleset_of, _rule, _condition), core/clean/domain.py
+    Affects: core/clean/ruleset/reading.py (ruleset_of, _rule, _condition), core/clean/domain.py
     (check_of)
     How: reads each broken ruleset and looks for the reason in the error.
     """
@@ -100,7 +100,7 @@ def test_a_file_that_is_not_a_ruleset_is_refused(text, message):
 
     Case: a chart configuration (also JSON) read as an empty ruleset, or a ruleset of a later
     format read as if it were this one.
-    Affects: core/clean/ruleset.py (parse_ruleset, _current_version)
+    Affects: core/clean/ruleset/reading.py (parse_ruleset, _current_version)
     How: parses each file and looks for the reason in the error.
     """
     with pytest.raises(RulesetError, match=message):
@@ -111,7 +111,7 @@ def test_every_problem_is_reported_at_once_with_its_row():
     """All the problems of a ruleset, general and column rules, come in one error by row.
 
     Case: fixing a ruleset one error at a time, or not knowing which row of the editor is wrong.
-    Affects: core/clean/ruleset.py (ruleset_of)
+    Affects: core/clean/ruleset/reading.py (ruleset_of)
     How: a ruleset with two broken general rules and a broken column rule; all three appear.
     """
     data = ruleset(
@@ -139,7 +139,7 @@ def test_rule_matches_subject_scope_and_condition():
 
     Case: a condition on a measure that does not apply (None) counted as true, or a rule
     picking an action the finding does not offer.
-    Affects: core/clean/ruleset.py (Rule.matches, Condition.holds), core/clean/stats.py
+    Affects: core/clean/ruleset/model.py (Rule.matches, Condition.holds), core/clean/stats.py
     How: one rule against findings that miss one requirement each.
     """
     parsed = ruleset_of(
@@ -159,7 +159,8 @@ def test_first_matching_rule_decides():
 
     Case: a later, broader rule overriding an earlier, narrower one, or the order lost when
     the ruleset is written and read again.
-    Affects: core/clean/ruleset.py (Ruleset.decide, ruleset_of, ruleset_json)
+    Affects: core/clean/ruleset/model.py (Ruleset.decide), core/clean/ruleset/reading.py
+    (ruleset_of), core/clean/ruleset/writing.py (ruleset_json)
     How: two rules that both match one finding, in both orders, also after a round trip.
     """
     narrow = rule(when=when("column_share", "<", 0.1), action="fill_median")
@@ -177,7 +178,7 @@ def test_a_rule_turned_off_gives_way_to_the_next_but_not_to_its_copy():
 
     Case: a rule written twice still deciding through its copy, so turning it off does
     nothing, or a rule said to affect a finding that an earlier rule in use decides.
-    Affects: core/clean/ruleset.py (Ruleset.decide, Ruleset.if_on)
+    Affects: core/clean/ruleset/model.py (Ruleset.decide, Ruleset.if_on)
     How: three rules that match one finding, the first one also repeated after it
     and before the last;
     turns off the first, then the first and the last.
@@ -207,7 +208,7 @@ def test_total_share_divides_by_the_whole_dataset(unit, affected, share):
 
     Case: duplicate rows divided by cells (a tiny share that never matches), or ``total_share``
     equal to ``column_share``.
-    Affects: core/clean/ruleset.py (Condition.holds, _measure, Totals)
+    Affects: core/clean/ruleset/model.py (Condition.holds, _measure, Totals)
     How: a finding of 50 cells or rows on 100 rows x 10 columns, tested just above and below.
     """
     finding = Finding("duplicates", None, "t", "r", affected, unit,
@@ -228,7 +229,7 @@ def test_condition_on_value_narrows_instead_of_deciding():
 
     Case: a value condition tested on a column measure (never true), or the check built on
     the wrong column.
-    Affects: core/clean/ruleset.py (Rule.narrowed, Condition.check)
+    Affects: core/clean/ruleset/model.py (Rule.narrowed, Condition.check)
     How: a rule on outliers above 1000, against an outliers finding of ``ingresos``.
     """
     parsed = ruleset_of(ruleset(rules=[rule(subject="outliers", action="drop_rows",
@@ -255,7 +256,7 @@ def test_typed_condition_value_is_read_for_its_operator(measure, op, typed, expe
 
     Case: "0, 0.1" kept as one text for ``between``, a pattern split at its commas, or a
     category read as a number.
-    Affects: core/clean/ruleset.py (condition_value)
+    Affects: core/clean/ruleset/reading.py (condition_value)
     How: reads each typed text.
     """
     assert condition_value(measure, op, typed) == expected
@@ -265,7 +266,7 @@ def test_typed_text_where_a_number_is_needed_is_refused():
     """A share typed as text is refused with the text quoted.
 
     Case: "5 %" silently read as nothing, leaving a condition that never matches.
-    Affects: core/clean/ruleset.py (condition_value)
+    Affects: core/clean/ruleset/reading.py (condition_value)
     How: reads "5 %" for ``column_share``.
     """
     with pytest.raises(RulesetError, match="'5 %' is not a number"):
@@ -277,8 +278,8 @@ def test_written_ruleset_reads_back_the_same():
 
     Case: a value that changes type on the way (a tuple becoming a list, ``true`` becoming
     1.0), dates or accented names mangled, or text with quotes breaking the file.
-    Affects: core/clean/ruleset.py (ruleset_json, ruleset_dict, ruleset_of), core/clean/domain.py
-    (to_dict, check_of)
+    Affects: core/clean/ruleset/writing.py (ruleset_json, ruleset_dict),
+    core/clean/ruleset/reading.py (ruleset_of), core/clean/domain.py (to_dict, check_of)
     How: builds a ruleset with every kind of rule and value, writes it and reads it back.
     """
     original = ruleset_of(
@@ -317,7 +318,7 @@ def test_built_in_rulesets_are_numbered_and_each_reads():
 
     Case: a built-in file renamed without its "name", or one that fails to parse, which the
     selector of the Cleaning page would offer and then fail on.
-    Affects: core/clean/ruleset.py (built_in_rulesets, built_in_ruleset), rulesets/
+    Affects: core/clean/ruleset/saved.py (built_in_rulesets, built_in_ruleset), rulesets/
     How: lists the built-in rulesets and reads each one.
     """
     names = built_in_rulesets()
@@ -329,7 +330,7 @@ def test_built_in_ruleset_is_valid_and_leaves_missing_values_alone():
     """The shipped ruleset reads, and none of its rules fills or drops missing values.
 
     Case: a broken built-in ruleset (every run fails), or one that imputes by default.
-    Affects: core/clean/ruleset.py (built_in_ruleset), rulesets/litmetrics-1.json
+    Affects: core/clean/ruleset/saved.py (built_in_ruleset), rulesets/litmetrics-1.json
     How: reads it and looks at the findings its rules decide.
     """
     standard = built_in_ruleset()
@@ -353,7 +354,7 @@ def test_file_name_comes_from_the_ruleset_name(name, expected):
 
     Case: a name with spaces, accents or a slash giving a file the system refuses, or two
     spellings of one name saved as two files.
-    Affects: core/clean/ruleset.py (file_stem)
+    Affects: core/clean/ruleset/saved.py (file_stem)
     How: derives the stem of each name.
     """
     assert file_stem(name) == expected
@@ -370,7 +371,7 @@ def test_file_name_refuses_reserved_and_empty_names(name):
     Case: a user file ``litmetrics-1.json`` hiding a ruleset shipped with litmetrics (or one
     shipped later), a "No ruleset" file passing for the empty one, or a ruleset saved as
     ``.json``.
-    Affects: core/clean/ruleset.py (file_stem)
+    Affects: core/clean/ruleset/saved.py (file_stem)
     How: asks the stem of each name and expects a ``RulesetError``.
     """
     with pytest.raises(RulesetError):
@@ -383,7 +384,7 @@ def test_deleting_removes_only_that_saved_file(tmp_path):
 
     Case: the wrong file deleted, or a second deletion (the file already gone) shown as a
     failure.
-    Affects: core/clean/ruleset.py (delete_ruleset, user_rulesets)
+    Affects: core/clean/ruleset/saved.py (delete_ruleset, user_rulesets)
     How: saves two rulesets, deletes one twice and lists the folder.
     """
     for name in ("Clientes", "Sensores"):
@@ -403,7 +404,7 @@ def test_deleting_refuses_paths_and_built_in_names(tmp_path, stem):
     built-in name.
 
     Case: a stem with "/" or ".." deleting a file outside the rulesets folder.
-    Affects: core/clean/ruleset.py (delete_ruleset)
+    Affects: core/clean/ruleset/saved.py (delete_ruleset)
     How: puts a file one level up and asks to delete it, and the built-in names, expecting a
     ``RulesetError`` and the file still there.
     """
@@ -421,7 +422,7 @@ def test_saving_does_not_overwrite_without_permission_nor_leave_temporary_files(
 
     Case: a ruleset silently replaced by another of the same name, or temporary files piling
     up in the rulesets folder.
-    Affects: core/clean/ruleset.py (save_ruleset, ruleset_path)
+    Affects: core/clean/ruleset/saved.py (save_ruleset, ruleset_path)
     How: saves into a new folder, saves another ruleset of the same name with and without
     ``overwrite``, and lists the folder.
     """

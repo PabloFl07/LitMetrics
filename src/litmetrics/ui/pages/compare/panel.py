@@ -3,6 +3,7 @@ or as a matrix of the change of their key measures. Picking a row opens that col
 detail.
 """
 
+from collections.abc import Sequence
 from typing import Literal
 
 import pandas as pd
@@ -14,6 +15,7 @@ from litmetrics.ui import charts, state, style, text, theme
 from litmetrics.ui.pages.compare import shared
 
 type Filter = Literal["all", "changed", "same"]
+type Changes = Sequence[compare.ColumnChange]
 
 _VIEW_KEY = state.widget_key("compare_view")
 _FILTER_KEY = state.widget_key("compare_filter")
@@ -23,13 +25,6 @@ _FILTER_LABELS: dict[Filter, str] = {"all": "All", "changed": "Changed", "same":
 # it stays in view.
 _LIST_SCROLL_ROWS = 12
 _LIST_HEIGHT = 700
-# Labels of the measures of the matrix, by column of ``compare.compare_columns``.
-_MATRIX_LABELS = {
-    "mean_change": "Mean",
-    "median_change": "Median",
-    "std_change": "Std. dev.",
-    "p95_change": "p95",
-}
 # Verdict dot of a row of the list (a filled circle: Material icons are drawn as outlines).
 _DOT = "\u25cf"
 # Filled square of the legend of the matrix.
@@ -46,16 +41,15 @@ def current_view() -> str:
     return view if view in _VIEWS else "List"
 
 
-def panel(table: pd.DataFrame, structure: compare.Structure) -> pd.Series:
+def panel(changes: Changes, structure: compare.Structure) -> compare.ColumnChange:
     """The panel, with its view and filter controls and the columns only in one side.
 
     Args:
-        table: Output of ``compare.compare_columns``, the most changed first.
+        changes: Output of ``compare.compare_columns``, the most changed first.
         structure: Columns of A and B.
 
     Returns:
-        The row of ``table`` of the column to show in the detail: the one the user picked,
-        else the most changed one.
+        The column to show in the detail: the one the user picked, else the most changed one.
     """
     with style.card("compare_panel"):
         st.markdown("**Columns · most changed first**")
@@ -68,11 +62,11 @@ def panel(table: pd.DataFrame, structure: compare.Structure) -> pd.Series:
             required=True,
             label_visibility="collapsed",
         )
-        changed = int((table["verdict"] != "Same").sum())
+        changed = len(_filtered(changes, "changed"))
         counts: dict[Filter, int] = {
-            "all": len(table),
+            "all": len(changes),
             "changed": changed,
-            "same": len(table) - changed,
+            "same": len(changes) - changed,
         }
         shown_filter: Filter = state.kept_widget(
             st.segmented_control,
@@ -85,39 +79,37 @@ def panel(table: pd.DataFrame, structure: compare.Structure) -> pd.Series:
             label_visibility="collapsed",
             width="stretch",
         )
-        shown = _filtered(table, shown_filter)
-        picked = _picked(table)
-        if shown.empty:
+        shown = _filtered(changes, shown_filter)
+        picked = _picked(changes)
+        if not shown:
             st.caption("No column in this group.")
         elif view == "Matrix":
             _matrix(shown, shown_filter)
         else:
-            _list(shown, picked)
+            # The position in the whole list names the row: it does not change with the filter,
+            # and column names may hold any character.
+            _list([(i, c) for i, c in enumerate(changes) if c in shown], picked)
         _footer(structure)
-    return table[table["column"] == picked].iloc[0]
+    return picked
 
 
-def _filtered(table: pd.DataFrame, shown: Filter) -> pd.DataFrame:
-    """Rows of ``table`` in group ``shown``, keeping their order."""
-    if shown == "changed":
-        return table[table["verdict"] != "Same"]
-    if shown == "same":
-        return table[table["verdict"] == "Same"]
-    return table
+def _filtered(changes: Changes, shown: Filter) -> Changes:
+    """Columns of ``changes`` in group ``shown``, keeping their order."""
+    if shown == "all":
+        return changes
+    return [c for c in changes if (c.verdict == "Same") == (shown == "same")]
 
 
-def _picked(table: pd.DataFrame) -> str:
+def _picked(changes: Changes) -> compare.ColumnChange:
     """Column the user picked, if it is still a common column, else the most changed one."""
     name = state.get_compare_column()
-    if name is not None and (table["column"] == name).any():
-        return name
-    return str(table["column"].iloc[0])
+    return next((c for c in changes if c.name == name), changes[0])
 
 
 # List
 
 
-def _list(shown: pd.DataFrame, picked: str) -> None:
+def _list(shown: list[tuple[int, compare.ColumnChange]], picked: compare.ColumnChange) -> None:
     """One clickable row per column: verdict dot, name, type and distance.
 
     Each row holds a button laid over it (``styles``: ``compare_pick_``), labelled with the
@@ -125,12 +117,9 @@ def _list(shown: pd.DataFrame, picked: str) -> None:
     """
     height = _LIST_HEIGHT if len(shown) > _LIST_SCROLL_ROWS else "content"
     with st.container(height=height, border=False, gap=None, key="compare_list"):
-        for row in shown.itertuples():
-            # The position in the whole table names the row: it does not change with the
-            # filter, and column names may hold any character.
-            position = int(row.Index)
-            name, verdict = str(row.column), row.verdict
-            selected = name == picked
+        for position, row in shown:
+            name, verdict = row.name, row.verdict
+            selected = row is picked
             key = f"compare_rowsel_{position}" if selected else f"compare_row_{position}"
             color = shared.VERDICT_COLORS[verdict]
             # wrap=False: a long name wraps inside its own cell, the distance stays on the right.
@@ -156,14 +145,24 @@ def _list(shown: pd.DataFrame, picked: str) -> None:
 # Matrix
 
 
-def _matrix(shown: pd.DataFrame, shown_filter: Filter) -> None:
+def _matrix(shown: Changes, shown_filter: Filter) -> None:
     """Heatmap of the change of B in the key measures, one row per column.
 
     Blue where B is lower, yellow where it is higher; the color is full at
     ``CompareConfig.matrix_saturation``. Selecting a row opens that column.
     """
     colors = theme.compare_colors()
-    cells = shown[["column", "distance", *_MATRIX_LABELS]].reset_index(drop=True)
+    names = [c.name for c in shown]
+    cells = pd.DataFrame(
+        {
+            "column": names,
+            "distance": [c.distance for c in shown],
+            **{
+                key: [c.changes.get(key, float("nan")) for c in shown]
+                for key in compare.CHANGE_MEASURES
+            },
+        }
+    )
     saturation = CompareConfig.matrix_saturation
 
     def change_color(v: float) -> str:
@@ -179,18 +178,18 @@ def _matrix(shown: pd.DataFrame, shown_filter: Filter) -> None:
     # "None" whatever the format says, and a column without the measure must read "—".
     shown_text = cells.assign(
         distance=[f"{v:.3f}" for v in cells["distance"]],
-        **{name: [shared.change(v) for v in cells[name]] for name in _MATRIX_LABELS},
+        **{name: [shared.change(v) for v in cells[name]] for name in compare.CHANGE_MEASURES},
     )
     css = pd.DataFrame("", index=cells.index, columns=cells.columns).assign(
         distance=[distance_color(v) for v in cells["distance"]],
-        **{name: [change_color(v) for v in cells[name]] for name in _MATRIX_LABELS},
+        **{name: [change_color(v) for v in cells[name]] for name in compare.CHANGE_MEASURES},
     )
     styled = shown_text.style.apply(lambda _: css, axis=None)
     key = state.widget_key(f"compare_matrix_{shown_filter}")
     st.dataframe(
         styled,
         hide_index=True,
-        on_select=lambda: _on_matrix_pick(key, cells),
+        on_select=lambda: _on_matrix_pick(key, names),
         selection_mode="single-row",
         key=key,
         column_config={
@@ -205,7 +204,7 @@ def _matrix(shown: pd.DataFrame, shown_filter: Filter) -> None:
                     alignment="right",
                     help=f"Change of the {label.lower()} of B against A",
                 )
-                for name, label in _MATRIX_LABELS.items()
+                for name, label in compare.CHANGE_MEASURES.items()
             },
         },
     )
@@ -216,11 +215,11 @@ def _matrix(shown: pd.DataFrame, shown_filter: Filter) -> None:
     )
 
 
-def _on_matrix_pick(key: str, cells: pd.DataFrame) -> None:
+def _on_matrix_pick(key: str, names: list[str]) -> None:
     """Open the column of the row selected in the matrix."""
     rows = state.widget_value(key).selection.rows
     if rows:
-        state.set_compare_column(str(cells["column"].iloc[rows[0]]))
+        state.set_compare_column(names[rows[0]])
 
 
 # Footer

@@ -1,4 +1,7 @@
-"""Turn an Arrow table (from a Parquet or Feather file) into a DataFrame the app can profile.
+"""Read a file of typed Arrow columns (Parquet, Feather) into a DataFrame the app can profile.
+
+``load_file`` is the whole read, the same for both formats but for how a file is recognized and
+parsed (``ArrowFormat``); ``to_frame`` converts the table.
 
 Columnar files store typed columns, so nothing is guessed: integers, floats, dates, booleans
 and categories (dictionary columns) arrive with their dtype. A few Arrow types have no useful
@@ -22,16 +25,73 @@ and then turned back into columns: it is data of the file, and the rest of the a
 
 import json
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import pandas as pd
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.types as pat
 
-from litmetrics.core.io.base import BINARY_AS_SIZE, TIME_AS_TEXT
+from litmetrics.core.io.base import (
+    BINARY_AS_SIZE,
+    TIME_AS_TEXT,
+    LoadedDataset,
+    ReadError,
+    Source,
+)
+from litmetrics.core.io.conversions import size_text
 
 # Nanoseconds in one unit of each Arrow duration unit.
 _DURATION_NS = {"s": 1_000_000_000, "ms": 1_000_000, "us": 1_000, "ns": 1}
+
+
+@dataclass(frozen=True)
+class ArrowFormat:
+    """What tells one Arrow based file format from another.
+
+    Attributes:
+        name: Name shown to the user ("Parquet").
+        described: The format in the message about a file that is not one ("a Parquet file").
+        recognized: Whether the bytes are a file of this format, from its magic bytes. Checked
+            first: pyarrow's messages about another format say nothing to the user.
+        read: Parses the bytes, without a copy.
+    """
+
+    name: str
+    described: str
+    recognized: Callable[[bytes], bool]
+    read: Callable[[pa.BufferReader], pa.Table]
+
+
+def load_file(source: Source, fmt: ArrowFormat) -> LoadedDataset:
+    """Read the whole file in ``source``, of format ``fmt``.
+
+    Raises:
+        ReadError: The file is empty, is not of that format, is damaged, or has no rows or no
+            columns.
+    """
+    name = source.name
+    if not source.data:
+        raise ReadError(f"'{name}' is empty.")
+    if not fmt.recognized(source.data):
+        raise ReadError(f"'{name}' is not {fmt.described}.")
+    try:
+        table = fmt.read(pa.BufferReader(source.data))
+        changed = changes(table.schema)
+        df, details = to_frame(table)
+    # ArrowException: damaged or truncated file, or an unsupported encoding or encryption.
+    # OSError: pyarrow raises it for some truncated buffers.
+    except (pa.ArrowException, OSError) as e:
+        raise ReadError(f"'{name}' is damaged and cannot be read: {e}") from e
+    finally:
+        # R-L5: give back to the system what Arrow kept for the next read.
+        pa.default_memory_pool().release_unused()
+
+    if df.shape[1] == 0:
+        raise ReadError(f"'{name}' has no columns.")
+    if df.empty:
+        raise ReadError(f"'{name}' has no data rows.")
+    return LoadedDataset(df, name, fmt.name, details, changed=changed)
 
 
 def to_frame(table: pa.Table) -> tuple[pd.DataFrame, dict[str, str]]:
@@ -141,7 +201,7 @@ def _durations_to_seconds(array: pa.Array) -> pa.Array:
 def _binary_to_size(array: pa.Array) -> pa.Array:
     """``"<1,024 bytes>"`` for each value; missing values stay missing."""
     sizes = pc.binary_length(array).to_pylist()
-    return pa.array([None if size is None else f"<{size:,} bytes>" for size in sizes], pa.string())
+    return pa.array([None if size is None else size_text(size) for size in sizes], pa.string())
 
 
 def _nested_to_json(array: pa.Array) -> pa.Array:

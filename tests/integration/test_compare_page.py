@@ -1,6 +1,6 @@
 """Integration tests of the Compare page through AppTest: the page with its real state
-(``ui/state.py``), cache (``ui/cache.py``, the dataset library included) and comparison
-(``core/compare.py``).
+(``ui/state/``), cache (``ui/cache.py``, the dataset library included) and comparison
+(``core/compare``).
 
 The pair is ``samples.CLEAN_CSV`` (the active dataset, A) and ``samples.ORIGINAL_CSV`` (B),
 loaded by ``app_scripts.run_compare`` as the Load page does. Cleaning wrote ``paid`` as 1 / 0
@@ -83,7 +83,7 @@ def test_clicking_a_row_opens_its_column_and_it_stays_across_views():
 
     Case: the detail jumps back to the most changed column on the next rerun, or when the
     view changes (the choice kept in a widget that is no longer drawn).
-    Affects: ui/pages/compare/panel.py (_list, _picked), ui/state.py (compare column)
+    Affects: ui/pages/compare/panel.py (_list, _picked), ui/state/ (compare column)
     How: opens ``price``, switches to Matrix, then shows only the "Same" columns.
     """
     at = _open(_start(), "price")
@@ -102,7 +102,7 @@ def test_swap_makes_b_the_reference():
     """After a swap the other dataset is A: the summary reads the other way round.
 
     Case: the swap only relabels the cards, and every difference keeps the old direction.
-    Affects: ui/pages/compare/page.py (_pair_row, _summary), ui/state.py (swap_compare)
+    Affects: ui/pages/compare/page.py (_pair_row, _summary), ui/state/compare.py (swap_compare)
     How: reads the Rows card before (clean: 190 -> original: 200) and after the swap.
     """
     at = _start()

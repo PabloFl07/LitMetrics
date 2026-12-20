@@ -5,9 +5,8 @@ columns panel is in ``panel`` and the detail of one column in ``detail``.
 import streamlit as st
 
 from litmetrics.core import compare
-from litmetrics.core.io.library import LibraryEntry
+from litmetrics.core.library import LibraryEntry
 from litmetrics.core.profile import BaseProfile
-from litmetrics.core.schema import drop_columns
 from litmetrics.ui import cache, state, style, text
 from litmetrics.ui.pages.compare import detail, panel, shared
 
@@ -36,30 +35,27 @@ def compare_page() -> None:
     if pair is None:
         st.caption(":material/touch_app: Choose a dataset to compare with.")
         return
-    base_a = cache.base_profile(pair.a.dataset_id, pair.a.dataset.df)
-    base_b = cache.base_profile(pair.b.dataset_id, pair.b.dataset.df)
+    base_a = cache.base_profile(pair.a.dataset_id, pair.a.df)
+    base_b = cache.base_profile(pair.b.dataset_id, pair.b.df)
     _summary(pair, base_a, base_b)
 
     structure = compare.compare_structure(pair.a.schema, pair.b.schema)
     if not structure.common:
         st.warning("A and B have no column in common: there is nothing to compare.")
         return
-    table = cache.compare_columns(
+    changes = cache.compare_columns(
         pair.a.dataset_id,
         pair.b.dataset_id,
-        pair.a.dataset.df,
-        pair.b.dataset.df,
-        # Only the common columns: cache keys stay small and the same for any extra column.
-        drop_columns(pair.a.dataset.df, pair.a.schema, structure.only_a)[1],
-        drop_columns(pair.b.dataset.df, pair.b.schema, structure.only_b)[1],
+        pair.a.measured,
+        pair.b.measured,
         structure.common,
     )
     view = panel.current_view()
     left, right = st.columns(_WORKSPACE[view], gap="medium")
     with left:
-        row = panel.panel(table, structure)
+        picked = panel.panel(changes, structure)
     with right:
-        detail.detail(pair, row)
+        detail.detail(pair, picked)
     detail.about()
 
 
@@ -191,23 +187,20 @@ def _summary(pair: shared.Pair, base_a: BaseProfile, base_b: BaseProfile) -> Non
         ("Memory", text.format_bytes(base_a.memory_bytes),
          text.format_bytes(base_b.memory_bytes), memory, memory_note),
     )  # fmt: skip
-    # "headline": the KPI cards of every page (label, value size, padding and hover of the
-    # variant). "compare_summary" only restyles the value of A inside them.
-    with st.container(key="compare_summary"), st.container(key="headline"):
-        places = st.columns(len(cards))
-    for where, (label, value_a, value_b, diff, note) in zip(places, cards, strict=True):
-        # A and the arrow never part (no-break spaces); a narrow card wraps after the arrow,
-        # then between the number of B and its unit ("108.1 KB" in the large font of a
-        # variant), never inside a word. A in italics: the stylesheet draws it smaller, in
-        # its color.
-        a_text = f"{value_a}{_NBSP}{_ARROW}".replace(" ", _NBSP)
-        where.metric(
-            label,
-            f"*{a_text}* {value_b}",
-            note if diff else "No change",
-            delta_color="yellow" if diff else "off",
-            delta_arrow="off",
-            border=True,
-            # Same height for the five, whichever wraps.
-            height="stretch",
+    # "compare_summary" only restyles the value of A inside the headline cards.
+    with st.container(key="compare_summary"):
+        style.headline(
+            [
+                style.Headline(
+                    label,
+                    # A and the arrow never part (no-break spaces); a narrow card wraps after
+                    # the arrow, then between the number of B and its unit ("108.1 KB" in the
+                    # large font of a variant), never inside a word. A in italics: the
+                    # stylesheet draws it smaller, in its color.
+                    f"*{f'{value_a}{_NBSP}{_ARROW}'.replace(' ', _NBSP)}* {value_b}",
+                    note=note if diff else "No change",
+                    note_color="yellow" if diff else "off",
+                )
+                for label, value_a, value_b, diff, note in cards
+            ]
         )

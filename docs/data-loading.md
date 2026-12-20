@@ -2,7 +2,7 @@
 
 How a file becomes the active dataset of a session: format detection, parsing, error
 handling, caching and session state. It covers the Load page and everything under `core/io/`,
-plus the parts of `ui/state.py` and `ui/cache.py` that keep the dataset.
+plus the parts of `ui/state/` and `ui/cache.py` that keep the dataset.
 
 ## Overview
 
@@ -56,10 +56,11 @@ state.get_read_error? ──yes──► st.error (the remembered message; nothi
 | `core/io/excel_loader.py` | `ExcelLoader` and `describe_sheets`: one sheet of an Excel or OpenDocument workbook |
 | `core/io/parquet_loader.py` | `ParquetLoader`: a Parquet file |
 | `core/io/feather_loader.py` | `FeatherLoader`: a Feather (V1, V2) or Arrow IPC file |
+| `core/io/conversions.py` | What every loader does to values no typed column can hold (mixed columns, binary values), and the words for it |
 | `core/io/arrow_table.py` | `to_frame`: Arrow table of a columnar file → DataFrame, converting the types the app cannot use |
 | `core/schema.py` | Semantic type of each column, and conversion of each column to the dtype of its type |
 | `ui/cache.py` | Cache wrappers, shared by all sessions |
-| `ui/state.py` | The only module that touches `st.session_state` |
+| `ui/state/` | The only module that touches `st.session_state` |
 | `ui/pages/load.py` | Orchestrates the flow above and shows a summary and a preview |
 
 Typing the columns is part of loading (R-L2 in `docs/performance.md`).
@@ -396,7 +397,7 @@ converted, and Arrow's pool is released after each read (R-L5).
 The cache lives in memory and is **shared by all sessions**, so two users uploading the same
 file only read it once. Rules R-C1 to R-C6 in `docs/performance.md` explain the choices below.
 
-- `load_dataset` keeps what it reads in a `DatasetLibrary` (`core/io/library.py`), one object
+- `load_dataset` keeps what it reads in a `DatasetLibrary` (`core/library.py`), one object
   held by `@st.cache_resource`: every caller gets the same `LoadedDataset` object, with no
   copy. That is safe because nothing modifies it (`core/` is pure). It keeps at most
   `LoadConfig.cache_max_datasets` (5) datasets, least recently used dropped first. Unlike a
@@ -423,7 +424,7 @@ file only read it once. Rules R-C1 to R-C6 in `docs/performance.md` explain the 
   `:red[x]`).
 - The Profile wrappers use `@st.cache_data` and return aggregates, whose size grows with the
   number of columns, not of rows. They keep `ProfileConfig.cache_max_datasets` (3) datasets
-  each (`column_detail`: `ProfileConfig.cache_max_columns`).
+  each (`inspect_column`: `ProfileConfig.cache_max_columns`).
 
 Convention for the wrappers:
 
@@ -460,10 +461,10 @@ Without it the key would be only `options`, and two different files with the sam
 comma, UTF‑8, with header) would share one entry: the second upload would show the first
 file's data.
 
-## Session state (`ui/state.py`)
+## Session state (`ui/state/`)
 
 `st.session_state` is per browser session and survives reruns and page changes. Only
-`ui/state.py` reads or writes it, through typed functions, so the rules about what is cleared
+`ui/state/` reads or writes it, through typed functions, so the rules about what is cleared
 when the dataset changes live in one place.
 
 | Key | Content | Reset when |
@@ -494,7 +495,7 @@ Functions:
   `dataset_id` equals the active one it returns `False` and changes nothing else, so uploading
   the same file again keeps the schema and the user's widget choices. Otherwise it clears the
   dependent state, stores the dataset and returns `True`.
-- `get_dataset()`, `get_dataset_id()`, `get_schema()`, `set_schema()`.
+- `get_dataset()`, `get_dataset_id()`, `set_schema()`.
 - `require_dataset()`, `require_dataset_id()`, `require_schema()`: the same, but raise
   `RuntimeError` when nothing is loaded. For code that only runs with a dataset.
 - `get_skipped_columns()`, `set_skipped_columns(names)`: columns left out of the profile.

@@ -71,16 +71,33 @@ class ExportConfig:
 
 
 @dataclass(frozen=True)
-class ProfileConfig:
-    """Settings of the Profile page and of its cache."""
+class ComputeConfig:
+    """How the measures of any page are computed: the same numbers wherever a column is shown."""
 
-    # Rows of the sample used for the expensive measures (quantiles, histograms, Spearman,
-    # text lengths, outliers drawn). A dataset with fewer rows is used whole.
+    # Values sampled per column for the expensive measures (quantiles, histograms, Spearman,
+    # text lengths, outliers drawn, KS distances, the quartiles of a boxplot). A column with
+    # fewer is used whole. Sampling alone moves a KS distance by less than 0.01, far below
+    # ``CompareConfig.same_below``.
     sample_rows: int = 200_000
-    # Threads that profile columns at the same time (R-P8 in docs/performance.md). Up to 8:
+    # Threads that measure columns at the same time (R-P8 in docs/performance.md). Up to 8:
     # 8 numeric columns took 182 ms in 8 threads against 590 ms in one, and more threads only
     # add memory (one column being sorted per thread).
     workers: int = max(1, min(8, os.cpu_count() or 1))
+
+
+@dataclass(frozen=True)
+class TableConfig:
+    """Size of the tables of every page."""
+
+    # Height (px) of a row. Set on the table, so it does not depend on the font size of the
+    # style variant.
+    row_height: int = 33
+
+
+@dataclass(frozen=True)
+class ProfileConfig:
+    """Settings of the Profile page and of its cache."""
+
     # Datasets kept in memory by each cached Profile function: the last ones opened.
     cache_max_datasets: int = 3
     # Columns inspected kept in memory by the cache of the column inspector.
@@ -108,9 +125,6 @@ class ProfileConfig:
     text_examples: int = 8
     # Height (px) at which the column tables stop growing and scroll.
     table_max_height: int = 560
-    # Height (px) of a row of the column tables. Set on the table, so it does not depend on the
-    # font size of the style variant.
-    table_row_height: int = 33
 
 
 @dataclass(frozen=True)
@@ -135,20 +149,10 @@ class VisualizeConfig:
     max_series: int = 8
     # Outliers drawn in a boxplot, over all its boxes.
     max_outliers: int = 300
-    # Values sampled for the quantiles of a boxplot and for the trimming of extreme values.
-    quantile_sample: int = 200_000
     # Rows sampled to rank numeric pairs by correlation (default axes of a scatter).
     correlation_sample: int = 50_000
     # Numeric columns compared to find that pair: the first ones, the matrix grows as n².
     pair_columns: int = 20
-    # Intervals a numeric x axis of a bar or line chart is cut into at first.
-    x_bins: int = 10
-    # Bars of a histogram at first.
-    histogram_bins: int = 30
-    # Rows an interval of a bar or line chart on a numeric x needs at first for its mean,
-    # median, min or max to be drawn ("Min rows per interval"). Fewer make lone spikes and
-    # drops that look like a trend. Counts and sums are always drawn.
-    min_rows_per_point: int = 5
     # Extreme values are trimmed when the whole range is this many times the central one...
     trim_ratio: float = 10.0
     # ...and the central range goes from this quantile to 1 minus it.
@@ -187,7 +191,7 @@ class CleanConfig:
 
 @dataclass(frozen=True)
 class CompareConfig:
-    """Settings of the Compare page (``core/compare.py``).
+    """Settings of the Compare page (``core/compare``).
 
     The thresholds of the verdict are a first proposal, to tune with real pairs: a random
     split should come out "Same" in almost every column.
@@ -197,9 +201,11 @@ class CompareConfig:
     same_below: float = 0.05
     # Distances above this are "Large change"; between both, "Small change".
     large_above: float = 0.15
-    # Values sampled per side for the KS distances (numbers, dates, text lengths). The same
-    # size as Profile's sample: sampling alone moves KS by less than 0.01, far below same_below.
-    sample_rows: int = 200_000
+    # Datasets whose own results (samples and counts of their columns) are kept, so changing
+    # the dataset compared with, or swapping the pair, does not compute them again...
+    cache_max_datasets: int = 4
+    # ...and columns kept of each one. A sample takes 1.6 MB: 100 MB per dataset at most.
+    kept_columns: int = 64
     # Pairs of datasets whose comparison the cache keeps (each order is one pair).
     cache_max_pairs: int = 4
     # Columns compared in detail kept by the cache (one entry per pair and column).

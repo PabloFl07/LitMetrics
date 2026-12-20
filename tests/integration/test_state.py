@@ -1,4 +1,4 @@
-"""Integration tests of ``ui/state.py`` with Streamlit's session state.
+"""Integration tests of ``ui/state/`` with Streamlit's session state.
 
 Session state only exists inside a script run, so each check runs as an AppTest script. The
 script asserts as it goes and sets ``checked`` at the end: the test passes only if the script
@@ -56,7 +56,8 @@ def test_set_dataset_keeps_choices_for_the_same_content():
 
     Case: re-uploading the same file wipes the axes and skipped columns the user picked; or a
     new file keeps widget values naming columns it does not have (``StreamlitAPIException``).
-    Affects: ui/state.py (set_dataset, widget_key, skipped columns, source_changed)
+    Affects: ui/state/dataset.py (set_dataset), ui/state/widgets.py (widget_key), ui/state/ (skipped
+    columns), ui/state/source.py (source_changed)
     How: sets a dataset, a widget value and a skipped column; sets the same id again (all kept)
     and a new id (all cleared).
     """
@@ -70,7 +71,7 @@ def test_read_error_is_remembered_per_upload():
 
     Case: only the last error is kept, so going back to the first bad upload reads it again on
     every rerun (slow, and the error flickers).
-    Affects: ui/state.py (set_read_error, get_read_error)
+    Affects: ui/state/source.py (set_read_error, get_read_error)
     How: records errors for two uploads and checks both are kept and others are unknown.
     """
     at = AppTest.from_function(_check_read_error, default_timeout=TIMEOUT).run()

@@ -1,4 +1,4 @@
-"""Unit tests of ``core/clean/detectors.py``: detectors whose thresholds have edge cases.
+"""Unit tests of ``core/clean/detectors/``: detectors whose thresholds have edge cases.
 Unit level: one detector on a small frame and its ``StatsBook``."""
 
 import pandas as pd
@@ -6,7 +6,6 @@ import pytest
 
 from litmetrics.core.clean.detectors import (
     OTHER,
-    SKIP,
     Context,
     column_names,
     date_range,
@@ -18,6 +17,7 @@ from litmetrics.core.clean.detectors import (
 )
 from litmetrics.core.clean.ops import from_json
 from litmetrics.core.clean.stats import StatsBook
+from litmetrics.core.clean.vocabulary import Action
 
 
 def _infrequent(values: list[str | None]) -> list:
@@ -30,14 +30,14 @@ def test_rare_categories_are_found_and_left_alone_by_default():
 
     Case: a typo that survived ("Vgo") never reported, or rare values changed with no rule
     or decision.
-    Affects: core/clean/detectors.py (infrequent)
+    Affects: core/clean/detectors/outliers.py (infrequent)
     How: 3 categories of ~330 rows each plus two values in one row each.
     """
     (found,) = _infrequent(["Vigo"] * 330 + ["Lugo"] * 330 + ["Ourense"] * 330 + ["Vgo", "?x"])
     assert found.key == "infrequent/c"
     assert found.affected == 2
-    assert found.default == SKIP
-    assert set(found.actions) == {"set_missing", "drop_rows", "group", SKIP}
+    assert found.default == Action.SKIP
+    assert set(found.actions) == {"set_missing", "drop_rows", "group", Action.SKIP}
     group = found.choice("group").op
     assert dict(group.pairs) == {"Vgo": OTHER, "?x": OTHER}
 
@@ -55,7 +55,7 @@ def test_columns_without_a_few_odd_values_are_not_flagged(values):
     """Free text, yes/no-like columns, balanced lists and empty columns raise nothing.
 
     Case: every value of a list of names flagged as rare, or a crash on an empty column.
-    Affects: core/clean/detectors.py (infrequent)
+    Affects: core/clean/detectors/outliers.py (infrequent)
     How: runs the detector on each column.
     """
     assert _infrequent(values) == []
@@ -67,7 +67,7 @@ def test_outlier_range_and_threshold_are_emphasized_as_written_in_the_reason():
 
     Case: ``emphasis`` formatted unlike the reason ("5523.0" against "5523"), so the Cleaning
     page finds nothing to bold and shows the limits as plain text.
-    Affects: core/clean/detectors.py (outliers, Finding.emphasis)
+    Affects: core/clean/detectors/outliers.py (outliers), core/clean/findings.py (Finding.emphasis)
     How: 200 values around 1 000 and one of 40 000; checks the three emphasized parts are in
     the reason.
     """
@@ -101,13 +101,13 @@ def test_values_behind_a_gap_are_outliers_where_the_mad_says_nothing(values, far
     Case: a 500 in a 1-5 rating found by nothing; a -999 hiding a 999 (or a 20000 a 500); the
     search never ending when one value fills the column; limits rounded to 0 that take real
     values as outliers.
-    Affects: core/clean/detectors.py (outliers, _gap_limits)
+    Affects: core/clean/detectors/outliers.py (outliers, _gap_limits)
     How: runs the detector and drops the rows it proposes; only the planted values go. The
     limits and the threshold are marked as the reason writes them.
     """
     df = pd.DataFrame({"x": values})
     (found,) = outliers(df, StatsBook.of(df), Context())
-    assert found.default == SKIP
+    assert found.default == Action.SKIP
     assert set(df["x"]) - set(found.choice("drop_rows").op.apply(df)["x"]) == far
     assert found.affected == sum(v in far for v in values)
     assert all(part in found.reason for part in found.emphasis)
@@ -130,7 +130,7 @@ def test_columns_without_a_gap_have_no_outliers(values):
 
     Case: the 1s of a rare flag, or a real group of values, flagged as outliers; a crash on
     an empty or constant column.
-    Affects: core/clean/detectors.py (outliers, _gap_limits)
+    Affects: core/clean/detectors/outliers.py (outliers, _gap_limits)
     How: runs the detector on each column.
     """
     df = pd.DataFrame({"x": pd.Series(values, dtype="float64")})
@@ -166,7 +166,7 @@ def test_each_odd_date_is_found_once(date, kind):
 
     Case: a limit off by one day or by the time of day, today's readings taken as future, or
     9999-12-31 reported twice.
-    Affects: core/clean/detectors.py (date_range, future_dates)
+    Affects: core/clean/detectors/invalid.py (date_range, future_dates)
     How: runs both detectors on 100 ordinary dates and one odd date.
     """
     df = _dates(date)
@@ -179,13 +179,13 @@ def test_dates_out_of_range_are_found_however_many_and_future_ones_only_when_few
     """Only the future has a maximum share: many future dates are what the column is about.
 
     Case: a column full of 9999-12-31 not reported, or expiry dates emptied by default.
-    Affects: core/clean/detectors.py (date_range, future_dates)
+    Affects: core/clean/detectors/invalid.py (date_range, future_dates)
     How: 10 ordinary dates with 10 of 9999-12-31 and 10 in the future, then the detectors.
     """
     df = _dates(*["9999-12-31"] * 10, *["2030-01-01"] * 10, common=10)
     stats = StatsBook.of(df)
     (found,) = date_range(df, stats, _TODAY)
-    assert (found.affected, found.default) == (10, SKIP)
+    assert (found.affected, found.default) == (10, Action.SKIP)
     assert future_dates(df, stats, _TODAY) == []
 
 
@@ -194,7 +194,7 @@ def test_emptying_future_dates_keeps_those_out_of_range():
 
     Case: the "never expires" dates the user left emptied by the default of another finding;
     the operation not surviving its JSON form, so a saved cleaning cannot be replayed.
-    Affects: core/clean/detectors.py (future_dates), core/clean/ops.py (Where, from_json)
+    Affects: core/clean/detectors/invalid.py (future_dates), core/clean/ops.py (Where, from_json)
     How: one date of each kind; applies the operation read back from JSON.
     """
     df = _dates("2030-01-01", "9999-12-31")
@@ -235,7 +235,7 @@ def test_useless_column_says_why_and_its_constant_value(column, title, reason, e
 
     Case: the value of a constant column shown nowhere, or read from the wrong place (numbers
     have no counts: theirs is the minimum), so the user drops it without knowing what it held.
-    Affects: core/clean/detectors.py (useless_columns)
+    Affects: core/clean/detectors/structure.py (useless_columns)
     How: runs the detector on a constant text, a constant number and an empty column.
     """
     df = pd.DataFrame({"c": column})
@@ -263,17 +263,17 @@ def test_spelling_variants_are_treated_alike_in_every_column(values):
 
     Case: a category unified by default while names wait for the user, or described in
     another way, so one kind of finding looks like two.
-    Affects: core/clean/detectors.py (spelling_variants)
+    Affects: core/clean/detectors/text.py (spelling_variants)
     How: runs the detector on a short list of categories and on mostly distinct names.
     """
     df = pd.DataFrame({"c": pd.Series(values, dtype="str")})
     (found,) = spelling_variants(df, StatsBook.of(df), Context())
-    assert found.default == SKIP
+    assert found.default == Action.SKIP
     assert found.reason == (
         "Equal but for case, accents or punctuation, but they may still be different things, "
         "such as two people's names. Choosing a case writes the whole column in it."
     )
-    assert found.actions == ("title_case", "sentence_case", "lower_case", "upper_case", SKIP)
+    assert found.actions == ("title_case", "sentence_case", "lower_case", "upper_case", Action.SKIP)
 
 
 @pytest.mark.parametrize(
@@ -292,7 +292,7 @@ def test_letter_case_is_written_in_the_whole_column(action, expected):
     Case: values without variants left in another case ("SAN XOÁN"), or the accent lost
     because the most frequent exact spelling has none: here "a coruna" has 2 rows, and each
     of the three spellings with "ñ" only one.
-    Affects: core/clean/detectors.py (spelling_variants, _base_spelling)
+    Affects: core/clean/detectors/text.py (spelling_variants, _base_spelling)
     How: applies each choice to a column with one group of variants and one other value.
     """
     values = ["a coruna", "a coruna", "A CORUÑA", "A Coruña", "a coruña", "SAN XOÁN"]
@@ -316,7 +316,7 @@ def test_title_case_capitalizes_words_only(value, expected):
     Case: ``str.title`` gives "Don'T" and "3Rd"; an accent stored as a character of its own
     splits the word ("CoruñA"); a text with no Latin letters is skipped, or taken as a
     spelling of another one.
-    Affects: core/clean/detectors.py (spelling_variants, _title_case)
+    Affects: core/clean/detectors/text.py (spelling_variants, _title_case)
     How: writes in Title Case a column with the value and the variants that raise the finding.
     """
     assert _written(["Vigo", "VIGO", "ЛУГО", value], "title_case") == [
@@ -341,7 +341,7 @@ def test_signs_and_symbols_tell_values_apart(values):
 
     Case: punctuation removed before comparing, so a case choice rewrites "-5" as "5" or
     "C++" as "C" without a word, also in numbers stored as text before Types reads them.
-    Affects: core/clean/detectors.py (spelling_variants, _plain)
+    Affects: core/clean/detectors/text.py (spelling_variants), core/quality.py (plain_spelling)
     How: runs the detector on each pair, both in the same column.
     """
     df = pd.DataFrame({"c": pd.Series(values * 3, dtype="str")})
@@ -361,7 +361,7 @@ def test_punctuation_between_words_is_still_a_variant(values):
 
     Case: keeping signs also keeps the hyphen of "Vila-Real" or the dot of "St.", so the
     variants the detector is for are no longer found.
-    Affects: core/clean/detectors.py (_plain)
+    Affects: core/quality.py (plain_spelling)
     How: runs the detector on each pair and checks they make one group.
     """
     df = pd.DataFrame({"c": pd.Series(values, dtype="str")})
@@ -381,7 +381,7 @@ def test_spelling_with_accents_wins_a_tie(values):
 
     Case: the first spelling met wins the tie, so which one is kept depends on the order of
     the rows, and an accent is lost half of the time.
-    Affects: core/clean/detectors.py (_base_spelling, _accents)
+    Affects: core/clean/detectors/text.py (_base_spelling, _accents)
     How: one row of each spelling, in both orders, written in Title Case.
     """
     assert _written(values, "title_case") == ["Coruña", "Coruña"]
@@ -392,7 +392,7 @@ def test_cleaned_names_never_collide():
 
     Case: " a" and "a " both renamed to "a" (the run failed on the repeated name), or a name
     cleaned into one that another column already has.
-    Affects: core/clean/detectors.py (column_names)
+    Affects: core/clean/detectors/structure.py (column_names)
     How: a frame with both cases and one name free to clean; reads the renames proposed.
     """
     df = pd.DataFrame([[1, 2, 3, 4, 5]], columns=[" a", "a ", "b", "b ", "c  d"])

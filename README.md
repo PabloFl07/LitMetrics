@@ -173,31 +173,34 @@ src/litmetrics/
 ├── app.py              Page setup and top navigation
 ├── config.py           Thresholds and limits (frozen dataclasses)
 ├── core/               Pure logic, no Streamlit
-│   ├── io/             Loaders, format registry, CSV detection, datasets in memory, export
+│   ├── io/             Loaders, format registry, CSV detection, export
 │   ├── schema.py       Semantic types and column conversion
 │   ├── profile.py      Missing values, duplicates, correlation, issues
-│   ├── columns.py      Per-column tables and detail
+│   ├── quality.py      What counts as a duplicate, constant, rare or outlying value
+│   ├── measures.py     Counts, quantiles and bins every page builds on
+│   ├── columns/        Per-column tables and detail
 │   ├── report.py       Data quality report (Markdown, from a Jinja2 template)
 │   ├── clean/          Cleaning: findings, operations, rulesets, engine and report
-│   ├── compare.py      Two datasets compared column by column
+│   ├── compare/        Two datasets compared column by column
 │   ├── visualize/      Chart data: chart kinds, columns offered, filters, saved charts
+│   ├── library.py      Datasets kept in memory
 │   ├── sampling.py     Random samples with a fixed seed
 │   └── parallel.py     One column per thread for numpy work
 └── ui/                 Streamlit layer
-    ├── state.py        Session state
+    ├── state/         Session state
     ├── cache.py        Cache wrappers
-    ├── charts.py       ECharts option builders
-    ├── chart_style.py  Look of the Visualization charts
+    ├── charts/         ECharts option builders
     ├── echarts.py      Draws charts with the theme of the page
     ├── theme.py        Colors and fonts read from the theme
-    ├── style.py        Stylesheets and cards
-    ├── tables.py       Rows prepared for st.dataframe
+    ├── style.py        Stylesheets, cards and headline numbers
+    ├── tables.py       Height and rows of the tables
     ├── reading.py      Reads a dataset into the session
-    ├── text.py         Text for the user: escaped names, byte sizes
+    ├── text.py         Text for the user: escaped names, numbers, sizes
+    ├── opened.py       The active dataset with its id and schema
     ├── skip.py         "Skip columns" selector shared by Profile and Visualization
     ├── file_name.py    "File name" field of every download
     ├── lists.py        Rows of the lists of datasets and rulesets
-    ├── sidebar.py      Dataset and table switcher and Export, shown on every page
+    ├── sidebar.py      Dataset and table switcher, shown on every page
     ├── themes/         Streamlit theme of each style variant
     ├── styles/         Stylesheet of each style variant
     └── pages/          One module (or package) per page

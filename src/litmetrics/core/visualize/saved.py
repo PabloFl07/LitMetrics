@@ -1,19 +1,22 @@
-"""A chart configuration as JSON: ``spec_to_dict`` / ``spec_from_dict``, the name of the file
-it is saved in, and how one saved from another dataset is adapted to the current one
-(``fit_to_dataset``).
+"""A chart configuration as a JSON file: what a chart shows (``DataSpec``) and how it looks
+(``StyleSpec``). ``chart_json`` writes it, ``parse_chart`` reads it, and ``fit_to_dataset`` adapts
+one saved from another dataset to the current one.
 """
 
 import datetime as dt
-import re
+import json
 from collections.abc import Collection, Mapping
 from dataclasses import asdict, fields, replace
 from enum import StrEnum
 from typing import Any
 
-from litmetrics.config import VisualizeConfig
+from litmetrics.core import files
+from litmetrics.core.jsondata import Migrations, at_version, optional, typed, whole
 from litmetrics.core.visualize.hints import ColumnHints
 from litmetrics.core.visualize.spec import (
     FILTER_TYPES,
+    HISTOGRAM_BINS,
+    MIN_ROWS,
     ROLES,
     Agg,
     ChartKind,
@@ -24,12 +27,39 @@ from litmetrics.core.visualize.spec import (
     TimeUnit,
     ValuesFilter,
 )
+from litmetrics.core.visualize.style import StyleSpec, style_from_dict, style_to_dict
 
-# Configuration as JSON
+# Version of the file this code writes, and the steps from each older one. Empty while version 1
+# is the only one.
+VERSION = 1
+_MIGRATIONS: Migrations = {}
+# Highest count a file can ask for (bins, categories shown, rows per interval).
+_MOST = 1_000
 
 
-# Characters Windows, macOS or Linux refuse in a file name, and runs of them, replaced by "_".
-_UNSAFE_FILE_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]+')
+def chart_json(spec: DataSpec, style: StyleSpec, *, auto_title: str = "") -> str:
+    """The text of the file of a chart (``auto_title``: see ``style_to_dict``)."""
+    config = {
+        "version": VERSION,
+        "data": spec_to_dict(spec),
+        "style": style_to_dict(style, spec.kind, auto_title=auto_title),
+    }
+    return json.dumps(config, indent=2, ensure_ascii=False)
+
+
+def parse_chart(data: str | bytes) -> tuple[DataSpec, StyleSpec]:
+    """The chart of a file ``chart_json`` wrote.
+
+    Raises:
+        ValueError: It is not JSON, not a chart configuration, or one from a newer litmetrics;
+            or a value is wrong (``spec_from_dict``, ``style_from_dict``).
+    """
+    raw = json.loads(data)
+    if not isinstance(raw, dict):
+        raise ValueError("it is not a chart configuration")
+    # Files always had a version, but it was not read: one without it is the first.
+    raw = at_version({"version": 1, **raw}, VERSION, _MIGRATIONS)
+    return spec_from_dict(raw.get("data")), style_from_dict(raw.get("style", {}))
 
 
 def config_file_name(name: str, kind: ChartKind) -> str:
@@ -38,11 +68,7 @@ def config_file_name(name: str, kind: ChartKind) -> str:
     An empty name gives ``chart_<kind>.json``; a name that already ends in ``.json`` does not
     get it twice; characters some systems refuse (``/``, ``:``...) become ``_``.
     """
-    stem = name.strip()
-    if stem.lower().endswith(".json"):
-        stem = stem[: -len(".json")]
-    stem = _UNSAFE_FILE_CHARS.sub("_", stem).strip(" .")
-    return f"{stem or f'chart_{kind}'}.json"
+    return f"{files.safe_stem(name, ('.json',)) or f'chart_{kind}'}.json"
 
 
 def spec_to_dict(spec: DataSpec) -> dict[str, Any]:
@@ -67,7 +93,7 @@ def _plain(value: Any) -> Any:
     return value
 
 
-def spec_from_dict(raw: Mapping[str, Any]) -> DataSpec:
+def spec_from_dict(raw: Any) -> DataSpec:
     """The ``DataSpec`` that ``spec_to_dict`` wrote. Unknown keys are ignored.
 
     Raises:
@@ -80,7 +106,7 @@ def spec_from_dict(raw: Mapping[str, Any]) -> DataSpec:
         kind = ChartKind(raw["kind"])
     except KeyError:
         raise ValueError("The configuration has no chart kind.") from None
-    columns = {name: _optional(raw.get(name), str, name) for name in ("x", "y", "value", "group")}
+    columns = {name: optional(raw.get(name), str, name) for name in ("x", "y", "value", "group")}
     filters = raw.get("filters", [])
     if not isinstance(filters, list):
         raise ValueError("'filters' must be a list.")
@@ -88,11 +114,11 @@ def spec_from_dict(raw: Mapping[str, Any]) -> DataSpec:
         kind,
         **columns,
         agg=Agg(raw.get("agg", Agg.COUNT)),
-        bins=_bounded(raw.get("bins", VisualizeConfig.histogram_bins), "bins"),
-        top_k=_bounded(raw.get("top_k", 20), "top_k"),
+        bins=whole(raw.get("bins", HISTOGRAM_BINS), "bins", 1, _MOST),
+        top_k=whole(raw.get("top_k", DataSpec.top_k), "top_k", 1, _MOST),
         time_unit=TimeUnit(raw.get("time_unit", TimeUnit.AUTO)),
-        trim=_typed(raw.get("trim", True), bool, "trim"),
-        min_rows=_bounded(raw.get("min_rows", VisualizeConfig.min_rows_per_point), "min_rows"),
+        trim=typed(raw.get("trim", True), bool, "trim"),
+        min_rows=whole(raw.get("min_rows", MIN_ROWS), "min_rows", 1, _MOST),
         filters=tuple(_filter_from_dict(f) for f in filters),
     )
 
@@ -105,10 +131,10 @@ def _filter_from_dict(raw: Any) -> RowFilter:
     """
     if not isinstance(raw, Mapping) or raw.get("type") not in FILTER_TYPES:
         raise ValueError(f"Unknown filter: {raw!r}.")
-    column = _typed(raw.get("column"), str, "column")
+    column = typed(raw.get("column"), str, "column")
     cls = FILTER_TYPES[raw["type"]]
     if cls is DateFilter:
-        start, end = (_optional(raw.get(k), str, k) for k in ("start", "end"))
+        start, end = (optional(raw.get(k), str, k) for k in ("start", "end"))
         for day in (start, end):
             if day is not None:
                 dt.date.fromisoformat(day)
@@ -118,42 +144,10 @@ def _filter_from_dict(raw: Any) -> RowFilter:
         if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
             raise ValueError("The values of a filter must be a list of text.")
         return ValuesFilter(column, tuple(values))
-    low, high = (_optional(raw.get(k), (int, float), k) for k in ("low", "high"))
+    low, high = (optional(raw.get(k), (int, float), k) for k in ("low", "high"))
     return RangeFilter(
         column, None if low is None else float(low), None if high is None else float(high)
     )
-
-
-def _typed(value: Any, kind: type | tuple[type, ...], name: str) -> Any:
-    """``value`` if it is a ``kind`` (``bool`` is never taken for a number).
-
-    Raises:
-        ValueError: It is not.
-    """
-    if not isinstance(value, kind) or (isinstance(value, bool) and kind is not bool):
-        raise ValueError(f"{name!r} has a wrong value: {value!r}.")
-    return value
-
-
-def _optional(value: Any, kind: type | tuple[type, ...], name: str) -> Any:
-    """``value`` if it is None or a ``kind``.
-
-    Raises:
-        ValueError: It is neither.
-    """
-    return None if value is None else _typed(value, kind, name)
-
-
-def _bounded(value: Any, name: str) -> int:
-    """``value`` as a count from 1 to 1,000 (bins, categories shown).
-
-    Raises:
-        ValueError: It is not an integer in that range.
-    """
-    count = _typed(value, int, name)
-    if not 1 <= count <= 1_000:
-        raise ValueError(f"{name!r} is out of range: {count}.")
-    return count
 
 
 def fit_to_dataset(
@@ -197,14 +191,13 @@ def fit_to_dataset(
         elif column not in hints.columns_for(role.accepts):
             messages.append(f"{role.label}: {column!r} cannot be used here.")
             changes[name] = None
-    type_names = {cls: name for name, cls in FILTER_TYPES.items()}
     filters = []
     for f in spec.filters:
         if f.column not in columns:
             messages.append(f"Filter: there is no column {f.column!r} in this dataset.")
         elif f.column in skipped:
             messages.append(f"Filter: {f.column!r} is skipped (Skip columns).")
-        elif hints.filter_type(f.column) != type_names[type(f)]:
+        elif not hints.accepts(f):
             messages.append(f"Filter: {f.column!r} cannot be filtered this way.")
         else:
             filters.append(f)

@@ -39,7 +39,7 @@ def test_upload_reads_the_file_and_makes_it_active(name, data, shown):
     Case: a format is registered but not wired to the page (nothing shown), or the active
     dataset in the session is not the file just uploaded.
     Affects: ui/pages/load.py, ui/reading.py, core/io/formats.py, the loader of each format,
-    core/schema.py, ui/state.py
+    core/schema.py, ui/state/
     How: uploads 60 rows in each format; checks rows, columns and format metrics, and the
     dataset and schema kept in the session.
     """
@@ -80,7 +80,7 @@ def test_read_error_is_shown_and_no_dataset_is_set():
     """A file that cannot be read shows its message, and there is no active dataset.
 
     Case: the exception reaches the page, or a half-read dataset becomes active.
-    Affects: ui/pages/load.py (_load), ui/reading.py, core/io/csv_loader.py (ReadError)
+    Affects: ui/pages/load.py (_load), ui/reading.py, core/io/base.py (ReadError)
     How: uploads ``EMPTY_CSV``.
     """
     at = upload(start_app(), "empty.csv", samples.EMPTY_CSV)
@@ -106,7 +106,7 @@ def test_failed_upload_is_not_read_again_on_reruns():
     """After a failed read, reruns show the error without reading the file again.
 
     Case: every click on the page re-reads (and re-fails on) a large broken file.
-    Affects: ui/pages/load.py (_load), ui/state.py (read errors), ui/reading.py
+    Affects: ui/pages/load.py (_load), ui/state/ (read errors), ui/reading.py
     How: uploads ``EMPTY_CSV``, reruns twice, and checks one read and the error still shown.
     """
     at = upload(start_app(), "empty.csv", samples.EMPTY_CSV)
@@ -121,7 +121,7 @@ def test_two_failed_reads_are_not_tried_again():
     """Two different failures (a sheet and a file) are both remembered and not re-read.
 
     Case: remembering only the last error makes the first one be read again on each rerun.
-    Affects: ui/pages/load.py, ui/reading.py (part errors), ui/state.py (read errors)
+    Affects: ui/pages/load.py, ui/reading.py (part errors), ui/state/ (read errors)
     How: opens the empty sheet of ``SHEET_AND_BLANK``, uploads ``EMPTY_CSV``, reruns twice and
     checks the read count and both messages.
     """
@@ -160,7 +160,8 @@ def test_database_opens_its_first_table_and_lists_all():
 
     Case: the user has to pick a table before seeing anything, sizes are missing, or the open
     table can be "opened" again.
-    Affects: ui/pages/load.py (_parts, _row), ui/reading.py, core/io/sqlite_loader.py
+    Affects: ui/pages/load.py (_parts), ui/pages/clean/ruleset_panel.py (_row), ui/reading.py,
+    core/io/sqlite_loader.py
     How: uploads ``TOWN_DB`` and checks the expander label, captions, metrics and buttons.
     """
     at = upload(start_app(), "town.db", samples.TOWN_DB)
@@ -178,7 +179,7 @@ def test_opening_another_table_reads_it_once():
     """Opening another table makes it active, with one read per table.
 
     Case: the switch reads the table again on the next rerun, or keeps the old dataset id.
-    Affects: ui/pages/load.py (_parts), ui/state.py (choose_part), ui/reading.py
+    Affects: ui/pages/load.py (_parts), ui/state/source.py (choose_part), ui/reading.py
     How: uploads ``TOWN_DB``, opens ``people``, reruns and checks label, metrics, id and reads.
     """
     at = upload(start_app(), "town.db", samples.TOWN_DB)
@@ -216,7 +217,7 @@ def test_table_list_survives_visiting_another_page():
 
     Case: the uploader forgets its file on another page, so the tables of the database are
     lost and the user must upload it again.
-    Affects: ui/pages/load.py (_parts), ui/state.py (multipart), ui/reading.py
+    Affects: ui/pages/load.py (_parts), ui/state/ (multipart), ui/reading.py
     How: opens ``people``, draws no page for one rerun (``away``), comes back, checks the list
     and opens ``cities``.
     """
@@ -239,7 +240,7 @@ def test_csv_upload_replaces_the_table_list():
     """Uploading a CSV after a database drops the list of tables.
 
     Case: the tables of the old database stay listed above an unrelated CSV.
-    Affects: ui/pages/load.py (_load), ui/state.py (clear_multipart)
+    Affects: ui/pages/load.py (_load), ui/state/source.py (clear_multipart)
     How: uploads ``TOWN_DB`` then ``PEOPLE_CSV``.
     """
     at = upload(start_app(), "town.db", samples.TOWN_DB)
@@ -255,7 +256,7 @@ def test_older_version_of_a_file_is_not_taken_for_a_table_of_the_new_one():
     Case: matching by file and table name, the old ``a`` is shown as a table of the new file
     (whose ``a`` has other rows), and picking ``b`` then reads the new file's ``b``.
     Affects: ui/pages/load.py (_open_cached), ui/reading.py (open_kept, active_part),
-    ui/state.py (reopen_multipart)
+    ui/state/source.py (reopen_multipart)
     How: uploads two versions of ``data.db`` (3 and 5 rows), opens the older one from memory,
     and checks the file open again is the older one, with ``a`` active.
     """
@@ -265,7 +266,7 @@ def test_older_version_of_a_file_is_not_taken_for_a_table_of_the_new_one():
     older.click().run()
     assert not at.exception, errors(at)
     assert at.session_state["dataset"].n_rows == 3
-    assert at.session_state["multipart"][0].data == samples.versioned_db(3)
+    assert at.session_state["multipart"].source.data == samples.versioned_db(3)
     assert [b.disabled for b in buttons(at, "open_part")] == [True, False]
     assert at.sidebar.selectbox[1].value == "a"
 
@@ -275,7 +276,7 @@ def test_close_file_frees_it_and_keeps_the_dataset():
 
     Case: closing also drops the active dataset, or the file still in the uploader is opened
     again on the next rerun.
-    Affects: ui/pages/load.py (_parts), ui/state.py (close_multipart), ui/sidebar.py
+    Affects: ui/pages/load.py (_parts), ui/state/source.py (close_multipart), ui/sidebar.py
     How: uploads ``TOWN_DB``, closes it, reruns, and checks state, expander and sidebar.
     """
     at = upload(start_app(), "town.db", samples.TOWN_DB)

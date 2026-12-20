@@ -58,7 +58,7 @@ def profile_page() -> None:
     skip.skip_selector(state.require_schema())
     # From here on, the dataset without the skipped columns.
     active = shared.active()
-    if not active.schema.columns:
+    if not active.view.schema.columns:
         st.info("Every column is skipped. Remove some from the list to see their profile.")
         return
     _summary(active)
@@ -87,23 +87,21 @@ def profile_page() -> None:
 
 def _summary(active: shared.Active) -> None:
     """Headline quality numbers, from the base pass every tab starts from."""
-    dataset = active.view
-    base = cache.base_profile(active.view_id, dataset.df)
+    dataset = active.view.dataset
+    base = cache.base_profile(active.view.dataset_id, dataset.df)
     columns = f"{dataset.n_cols} columns"
     if skipped := len(state.get_skipped_columns()):
         columns += f" ({skipped} skipped)"
     st.caption(f"{text.md(dataset.name)} · {dataset.n_rows:,} rows · {columns}")
-    # Keyed container: styles.css turns these metrics into cards.
-    with st.container(key="headline"):
-        missing, rows, duplicates, constant, memory = st.columns(5)
-    for where, label, value, icon in (
-        (missing, "Missing cells", f"{base.missing_cells_pct:.1f}%", "block"),
-        (rows, "Rows with missing", f"{base.rows_with_missing:,}", "table_rows"),
-        (duplicates, "Duplicate rows", f"{base.duplicate_rows:,}", "content_copy"),
-        (constant, "Constant columns", base.constant_columns, "horizontal_rule"),
-        (memory, "Memory", text.format_bytes(base.memory_bytes), "memory"),
-    ):
-        where.metric(label, value, icon=f":material/{icon}:", border=True)
+    style.headline(
+        (
+            style.Headline("Missing cells", f"{base.missing_cells_pct:.1f}%", "block"),
+            style.Headline("Rows with missing", f"{base.rows_with_missing:,}", "table_rows"),
+            style.Headline("Duplicate rows", f"{base.duplicate_rows:,}", "content_copy"),
+            style.Headline("Constant columns", base.constant_columns, "horizontal_rule"),
+            style.Headline("Memory", text.format_bytes(base.memory_bytes), "memory"),
+        )
+    )
 
 
 # Issues
@@ -113,19 +111,18 @@ def _summary(active: shared.Active) -> None:
 def _issues() -> None:
     """Problems worth looking at before analysing the data, with a filter by kind."""
     active = shared.active()
-    schema = active.schema
+    schema = active.view.schema
     # Always Pearson, whatever the method chosen in Correlation, so the list does not change
     # when the user explores that tab. Same cache entry as Pearson there (R-P6).
     corr = cache.correlation(
-        active.dataset_id,
-        active.dataset.df,
+        active.whole.dataset_id,
+        active.whole.df,
         schema.names_of(cols.NUMERIC_TYPES),
         "pearson",
         _CFG.max_heatmap_columns,
-        _CFG.sample_rows,
     )
     # Duplicate rows depend on the columns left: the base pass of the view.
-    base = cache.base_profile(active.view_id, active.view.df)
+    base = cache.base_profile(active.view.dataset_id, active.view.df)
     issues = detect_issues(
         base,
         schema,
@@ -171,7 +168,7 @@ def _report_button(
     The report is written only on click, in another thread (no rerun), from results already
     computed: every value it needs is taken here, none is read from the session there.
     """
-    view, skipped = active.view, state.get_skipped_columns()
+    view, skipped = active.view.dataset, state.get_skipped_columns()
     part = reading.active_part()
     settings = report.ReportSettings(
         high_missing_pct=_CFG.high_missing_pct,
@@ -187,14 +184,16 @@ def _report_button(
         return report.issues_report(
             view,
             base,
-            active.schema,
+            active.view.schema,
             issues,
             settings,
-            memory=text.format_bytes(base.memory_bytes),
-            generated_at=datetime.now(),
-            version=importlib.metadata.version("litmetrics"),
-            part=part,
-            skipped=skipped,
+            report.ReportHeader(
+                memory=text.format_bytes(base.memory_bytes),
+                generated_at=datetime.now(),
+                version=importlib.metadata.version("litmetrics"),
+                part=part,
+                skipped=skipped,
+            ),
         )
 
     st.download_button(
@@ -215,7 +214,7 @@ def _report_button(
 
 def _missing(active: shared.Active) -> None:
     """Where the missing values are: by column, by row and a sample of incomplete rows."""
-    dataset_id, dataset = active.view_id, active.view
+    dataset_id, dataset = active.view.dataset_id, active.view.dataset
     base = cache.base_profile(dataset_id, dataset.df)
     by_column = missing_by_column(base)
     if by_column.empty:
@@ -269,15 +268,14 @@ def _missing(active: shared.Active) -> None:
 def _correlation() -> None:
     """Correlation heatmap of the numeric columns and the strongest pairs."""
     active = shared.active()
-    dataset = active.dataset
+    dataset = active.whole.dataset
     label = st.radio("Method", list(_METHODS), horizontal=True, key=state.widget_key("corr_method"))
     result = cache.correlation(
-        active.dataset_id,
+        active.whole.dataset_id,
         dataset.df,
-        active.schema.names_of(cols.NUMERIC_TYPES),
+        active.view.schema.names_of(cols.NUMERIC_TYPES),
         _METHODS[label],
         _CFG.max_heatmap_columns,
-        _CFG.sample_rows,
     )
     if result.matrix.empty:
         st.info("At least two numeric columns with more than one value are needed.")
@@ -330,8 +328,9 @@ buttons above the list to show only some kinds.
 - {_badge(IssueKind.HIGH_MISSING)} More than {_CFG.high_missing_pct:g}% of the values of a
   column are missing. The column carries little information, and any result computed from it
   rests on a small part of the rows.
-- {_badge(IssueKind.DUPLICATE_ROWS)} Some rows are exact copies of others. They can be a
-  loading error and they inflate counts, averages and the weight of those rows in a model.
+- {_badge(IssueKind.DUPLICATE_ROWS)} Some rows are copies of others, but for letter case
+  and spaces. They can be a loading error and they inflate counts, averages and the weight
+  of those rows in a model.
 - {_badge(IssueKind.CONSTANT)} The column has a single value. It cannot explain any
   difference between rows, so it can usually be dropped.
 - {_badge(IssueKind.POSSIBLE_ID)} (Almost) every value is different, at least

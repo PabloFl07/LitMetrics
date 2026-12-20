@@ -14,7 +14,8 @@ Modules: ``page`` (entry point, pair, summary), ``panel`` (columns panel), ``det
 column) and ``shared`` (the pair, verdicts and how values are written).
 
 How it stays fast (docs/performance.md): the distances of every column are computed once per
-pair (``cache.compare_columns``), with KS on a sample (R-P2); the detail of a column is
+pair (``cache.compare_columns``), with KS on a sample (R-P2), from what was already measured of
+each dataset on its own (``cache.compare_side``); the detail of a column is
 computed when it is opened (``cache.compare_column``); the summary reuses the base pass of
 Profile (``cache.base_profile``). Charts receive bins and curves of a few points (R-V2).
 """

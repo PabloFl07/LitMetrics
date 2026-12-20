@@ -104,3 +104,23 @@ def test_md_bold_bolds_whole_parts_only(message, parts, expected):
     How: renders each message and compares the Markdown.
     """
     assert text.md_bold(message, parts) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        pytest.param(192254.6, "192,255", id="large"),
+        pytest.param(-1234.5, "-1,234", id="negative"),
+        pytest.param(12.3456, "12.35", id="small"),
+        pytest.param(0.00012345, "0.0001234", id="tiny"),
+        pytest.param(float("nan"), "—", id="undefined"),
+    ],
+)
+def test_measures_are_written_to_be_read(value, expected):
+    """A measure reads as a plain number, however large.
+
+    Case: a median of 21,817 is written "2.182e+04", or an undefined one as "nan".
+    Affects: ui/text.py (number)
+    How: writes a value of each size.
+    """
+    assert text.number(value) == expected

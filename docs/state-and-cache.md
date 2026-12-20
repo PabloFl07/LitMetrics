@@ -1,7 +1,7 @@
 # Cache and session state
 
 How litmetrics keeps data between reruns, pages, browser tabs and page reloads. It covers
-`ui/cache.py`, `ui/state.py`, `core/io/library.py` and the code that connects them
+`ui/cache.py`, `ui/state/`, `core/library.py` and the code that connects them
 (`ui/reading.py`, `ui/sidebar.py`, `app.py`).
 
 `docs/data-loading.md` follows one file from the uploader to the active dataset;
@@ -15,7 +15,7 @@ model as a whole: what lives where, how long it lives, and who can see it.
 ┌──────────────────────────────────────────────────────────────────────────┐
 │  CACHE: shared by every session                         ui/cache.py      │
 │                                                                          │
-│   st.cache_resource ─► DatasetLibrary (core/io/library.py)               │
+│   st.cache_resource ─► DatasetLibrary (core/library.py)                  │
 │                          dataset_id ─► LibraryEntry(dataset, schema,     │
 │                                               part, loaded_at, file)     │
 │                          LRU, LoadConfig.cache_max_datasets (5)          │
@@ -27,14 +27,14 @@ model as a whole: what lives where, how long it lives, and who can see it.
           │                                       │
 ┌─────────┴──────────────────────┐   ┌────────────┴───────────────────────┐
 │ SESSION A (browser tab)        │   │ SESSION B (another tab or user)    │
-│ st.session_state  ui/state.py  │   │ st.session_state                   │
+│ st.session_state  ui/state/    │   │ st.session_state                   │
 │  dataset, dataset_id ──────────┼─► │  dataset, dataset_id               │
 │  schema, skipped_columns, w_*  │   │  ...                               │
 │  multipart (file bytes), part  │   │                                    │
 └────────────────────────────────┘   └────────────────────────────────────┘
 ```
 
-| | Cache (`ui/cache.py`) | Session state (`ui/state.py`) |
+| | Cache (`ui/cache.py`) | Session state (`ui/state/`) |
 |---|---|---|
 | Holds | Every dataset read (library) and every Profile result | Which dataset this tab is using, and the user's choices about it |
 | Scope | The server process: every tab and every user | One browser session (one tab, one connection) |
@@ -42,7 +42,7 @@ model as a whole: what lives where, how long it lives, and who can see it.
 | Survives a page reload (F5) | Yes | **No**: a new session starts empty |
 | Survives a server restart | No | No |
 | Bounded by | `max_entries` / library size, least recently used dropped | The life of the session |
-| Key | `dataset_id` (content hash) or `view_id` | Private constants in `ui/state.py` |
+| Key | `dataset_id` (content hash) or `view_id` | One `Slot` per key, in `ui/state/` |
 
 The split follows one idea: **the data is shared, the choices are personal.** Reading and
 profiling a file is expensive and the result is the same for anyone, so it goes in the cache.
@@ -93,10 +93,24 @@ columns, so skipping others does not throw its entries away.
 
 Compare reuses `base_profile` of each whole dataset for its summary cards (the entries of
 Profile with no column skipped: Compare ignores skipped columns) and adds
-`compare_columns(id_a, id_b, _df_a, _df_b, schema_a, schema_b, names)` (`CompareConfig.cache_max_pairs`): measures of single columns, so it takes the ids of the whole
-datasets. The order of the ids is part of the key (A is the reference): a swap is another entry.
-The detail of one column is `compare_column(id_a, id_b, _df_a, _df_b, name, kind)`
-(`CompareConfig.cache_max_columns`), computed when the column is opened.
+`compare_columns(id_a, id_b, _a, _b, names)` (`CompareConfig.cache_max_pairs`): measures of
+single columns, so it takes the ids of the whole datasets. The order of the ids is part of the
+key (A is the reference): a swap is another entry, but a cheap one. `_a` and `_b` are the sides
+(`cache.compare_side`): each dataset with what is measured of it alone, its numeric table (the
+entry of Profile) and the samples and counts of its columns (`compare.KeptColumns`, held by
+`st.cache_resource`, one per dataset, at most `CompareConfig.kept_columns` columns), so comparing
+a dataset with a third one measures only the third. The detail of one column is
+`compare_column(id_a, id_b, _a, _b, name)` (`CompareConfig.cache_max_columns`), computed when the
+column is opened.
+
+Cleaning keeps one `Cleaner` per dataset (`cache.cleaner`, `st.cache_resource`,
+`CleanConfig.max_cleaners`): not its results but the object that makes them, with the checkpoints
+that let a changed decision run only what comes after it. The saved reports
+(`CleanConfig.max_reports`) are another shared resource.
+
+What sessions share (the library, the sides of Compare, the cleaners, the reports) is shared on
+purpose: the same content gives the same result to everyone. The only thing one user can do to
+another through it is to drop a dataset from memory, see *Emptying it*.
 
 Conventions (details in `docs/data-loading.md` → *Caching*):
 
@@ -121,12 +135,12 @@ or after a reload is the same entry: it is read once.
 
 ### Emptying it
 
-| Action | Library | `cache_data` | Sessions using that dataset |
-|---|---|---|---|
-| A sixth dataset is read | Least recently used dropped | Untouched (own LRU) | Keep it open (see below) |
-| "Remove" in Load → Datasets in memory (`forget_dataset`) | That entry dropped | Untouched until pushed out | This session: `state.clear_dataset()`. Others keep it open |
-| "Clear cache" (`clear_all`) | Emptied | Emptied | This session: no dataset. Others keep it open |
-| Server restart | Gone | Gone | Gone |
+| Action | Library | Sides of Compare, cleaner | `cache_data` | Sessions using that dataset |
+|---|---|---|---|---|
+| A sixth dataset is read | Least recently used dropped | Untouched (own LRU) | Untouched (own LRU) | Keep it open (see below) |
+| "Remove" in Load → Datasets in memory (`forget_dataset`) | That entry dropped | Those of the dataset dropped | Untouched until pushed out | This session: `state.clear_dataset()`. Others keep it open |
+| "Clear cache" (`clear_all`) | Emptied | Emptied (the saved reports stay) | Emptied | This session: no dataset. Others keep it open |
+| Server restart | Gone | Gone | Gone | Gone |
 
 A session that has a dataset open holds a reference to it in `st.session_state`, so the
 DataFrame stays in memory until that session switches dataset or ends, even after it left the
@@ -134,11 +148,17 @@ library. The sidebar handles that case: the active dataset is added to the selec
 it is not in the library ("dropped from memory, but still open here"). Picking a dataset that is
 no longer kept shows a toast asking to upload the file again.
 
-## The session state (`ui/state.py`)
+## The session state (`ui/state/`)
 
-`ui/state.py` is the only module that reads or writes `st.session_state`. Every key has a
-private constant, a default in `_defaults()` and typed accessors. `init_state()` runs on every
-rerun from `app.py` and fills only the missing keys.
+The package `ui/state/` is the only code that reads or writes `st.session_state`. Each key is
+declared once, as a `Slot(key, default, per_dataset=...)`, in the module of its subject
+(`source`, `dataset`, `charts`, `compare`, `clean`, `widgets`), with typed accessors. The app
+only uses the package (`state.get_dataset()`). `init_state()` runs on every rerun from `app.py`
+and fills only the missing keys; `per_dataset` slots go back to their default when the active
+dataset changes.
+
+The keys of the dataset, the charts and Compare (those of Cleaning are described where they are
+declared, `ui/state/clean.py`):
 
 | Key | Content | Default |
 |---|---|---|
@@ -146,8 +166,8 @@ rerun from `app.py` and fills only the missing keys.
 | `dataset_id` | Its `dataset_id` | `None` |
 | `upload_id` | Last upload of the Load page processed (`file_id`) | `None` |
 | `source_id` | Last read processed (`read_id`) | `None` |
-| `read_error` | `(read_id, message)` of the last read that failed | `None` |
-| `multipart` | File with several datasets: `(Source, Parts)`, its bytes included | `None` |
+| `read_error` | Reads that failed: read id -> message | `{}` |
+| `multipart` | File with several datasets (`library.MultipartFile`), its bytes included | `None` |
 | `part` | Dataset of that file picked by the user | `None` (the first) |
 | `schema` | `Schema` of the active dataset | `None` |
 | `skipped_columns` | Columns left out of Profile and Visualization | `()` |
@@ -159,7 +179,7 @@ rerun from `app.py` and fills only the missing keys.
 | `dataset_switcher` | Sidebar selector of datasets | Set to `dataset_id` before each draw |
 | `part_switcher` | Sidebar selector of tables | Set to the active part before each draw |
 | `compare_with` | Id of the dataset in memory Compare compares the active one with (B). Kept when the active dataset changes | `None` |
-| `compare_swapped` | Compare takes B as the reference. Back to `False` when A or B changes (`_reset_dependent_state`, `set_compare_with`) | `False` |
+| `compare_swapped` | Compare takes B as the reference. Back to `False` when A or B changes (`per_dataset`, `set_compare_with`) | `False` |
 | `compare_with_selector` | Compare's selector of B | Set to `compare_with` before each draw |
 | `w_compare_column` | Column open in the detail of Compare. A `w_` key: cleared with the dataset; a column that is not common to the pair falls back to the most changed one | `None` |
 | `w_compare_view`, `w_compare_filter`, `w_compare_chart` | Compare's panel view (List / Matrix), its filter (all / changed / same) and the chart of the detail, remembered with `kept_widget` (the chart stays when another column is opened) | `List`, `all`, `Distribution` |
@@ -167,7 +187,8 @@ rerun from `app.py` and fills only the missing keys.
 ### Changing the active dataset
 
 There are three ways in, and all of them clear the dependent state (`schema`,
-`skipped_columns`, every `w_*` widget) through `_reset_dependent_state()`:
+`skipped_columns`, every other `per_dataset` slot and every `w_*` widget) through
+`reset_slots()` and `forget_dataset_widgets()`:
 
 | Function | Called from | Reads a file? | `source_id` |
 |---|---|---|---|
@@ -193,7 +214,9 @@ own marker (`upload_id`), so it is not read again either.
 - Streamlit deletes the state of a widget that is not drawn in a rerun (another chart kind,
   another page). Widgets that must come back as they were are drawn with
   `state.kept_widget(st.toggle, "Label", key=..., default=...)`, which stores their value in
-  `widget_prefs` and restores it before the next draw. `restore_widget` / `remember_widget`
+  `widget_prefs` and restores it before the next draw. `fits=` says whether a remembered value
+  can still be drawn (a selector whose options changed); if not, the default takes its place.
+  `restore_widget`, `settle_widget` and `remember_widget`
   do the same around a widget drawn by hand, `put_widget` sets one from a callback (Reset,
   a loaded configuration) and `forget_widgets` sends them back to their defaults. Visualization
   uses them for every editor option, so the options of a chart kind survive drawing another.
@@ -209,8 +232,8 @@ own marker (`upload_id`), so it is not read again either.
 ## Persistence across page reloads
 
 Reloading the page (F5, opening the URL again, a new tab) starts a **new Streamlit session**.
-`st.session_state` belongs to the old one, so the new session starts with the defaults of
-`_defaults()`. The cache lives in the server process, so it is still there.
+`st.session_state` belongs to the old one, so the new session starts with the default of
+every slot. The cache lives in the server process, so it is still there.
 
 ### What is kept and what is lost
 
@@ -248,7 +271,7 @@ restoring it automatically would save one click and cost:
 - **Partial restores.** Restoring only the dataset would bring back a Profile without the
   skipped columns and widget choices the user had, which is more confusing than starting clean.
   Persisting all of that would mean a second copy of the state with its own rules.
-- **Simplicity.** `ui/state.py` keeps one rule: the session state lives as long as the session.
+- **Simplicity.** `ui/state/` keeps one rule: the session state lives as long as the session.
 
 If this changes (for example to restore the dataset from the URL), the restore must go through
 `cache.cached_dataset(id)` + `state.switch_dataset`, treat a missing entry as "no dataset", and
@@ -261,9 +284,9 @@ the file again; `compute_dataset_id` gives the same id as before.
 
 ## Adding state or a cache entry
 
-- **New session key:** a private constant in `ui/state.py`, a default in `_defaults()`, typed
-  accessors, and a decision about whether `_reset_dependent_state()` must clear it. If it
-  depends on the columns, prefer a `w_` widget key.
+- **New session key:** a `Slot` in the module of `ui/state/` of its subject, with `per_dataset=True`
+  if it must go with the dataset, and typed accessors, exported by the package. If it is a
+  widget that depends on the columns, prefer a `w_` widget key.
 - **New cached computation:** a wrapper in `ui/cache.py` that calls one core function, with
   `dataset_id` first, the data as `_df`, hashable arguments, a `max_entries` and an aggregate as
   result (R-C1 to R-C6). Pick `dataset_id` or `view_id` by whether it depends on the set of

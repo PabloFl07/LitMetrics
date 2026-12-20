@@ -25,6 +25,7 @@ from dataclasses import dataclass, replace
 import pandas as pd
 import python_calamine as calamine
 
+from litmetrics.core.io import conversions
 from litmetrics.core.io.base import MIXED_AS_TEXT, TIME_AS_TEXT, LoadedDataset, ReadError, Source
 
 # Name of the format, shown to the user.
@@ -180,11 +181,7 @@ def _describe(workbook: calamine.CalamineWorkbook, sheet: str, hidden: bool, siz
     except calamine.CalamineError:
         return "cannot be read"
     rows, columns = max(cells.height - 1, 0), cells.width
-    if rows == 0:
-        size = "empty"
-    else:
-        size = f"{rows:,} row{'' if rows == 1 else 's'} · {columns} column"
-        size += "" if columns == 1 else "s"
+    size = conversions.table_size(rows, columns) if rows else "empty"
     return f"hidden · {size}" if hidden else size
 
 
@@ -196,18 +193,7 @@ def _to_text(df: pd.DataFrame) -> tuple[pd.DataFrame, tuple[str, ...], tuple[str
     Returns:
         The new DataFrame, the names of the time columns and of the mixed columns.
     """
-    times: list[str] = []
-    mixed: list[str] = []
-    for column in df.columns:
-        # Only object columns can hold these: a column of one plain type gets its own dtype.
-        if df[column].dtype != object:
-            continue
-        kinds = set(map(type, df[column].dropna()))
-        if kinds == {dt.time}:
-            times.append(column)
-        elif len(kinds) > 1:
-            mixed.append(column)
-    if not times and not mixed:
-        return df, (), ()
-    text = {c: df[c].astype("str").where(df[c].notna()) for c in (*times, *mixed)}
-    return df.assign(**text), tuple(times), tuple(mixed)
+    kinds = {column: conversions.types_in(df[column]) for column in df.columns}
+    times = tuple(column for column, found in kinds.items() if found == {dt.time})
+    mixed = tuple(column for column, found in kinds.items() if len(found) > 1)
+    return conversions.to_text(df, (*times, *mixed)), times, mixed

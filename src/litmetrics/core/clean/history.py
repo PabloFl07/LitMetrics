@@ -9,15 +9,15 @@ The history holds at most ``max_entries`` reports; a new one pushes the oldest o
 Saving the same result again (same ``id``: the run's final state key) does not add another
 entry: it records the new action on the one already kept.
 
-Thread-safe: the app shares one history between sessions, like the dataset library.
+The app shares one history between sessions, like the dataset library (``core/store.py``).
 """
 
-import threading
-from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
+
+from litmetrics.core.store import BoundedStore
 
 # What the user did with the clean dataset of a report (``SavedReport.actions``).
 USED, EXPORTED = "used", "exported"
@@ -54,45 +54,34 @@ class ReportHistory:
     """The last ``max_entries`` saved reports, oldest first."""
 
     def __init__(self, max_entries: int) -> None:
-        self._entries: deque[SavedReport] = deque(maxlen=max_entries)
-        self._lock = threading.Lock()
+        # touch=False: FIFO, a report looked at again does not outlive a newer one.
+        self._entries: BoundedStore[str, SavedReport] = BoundedStore(max_entries, touch=False)
 
     def save(self, report: SavedReport) -> None:
         """Keep ``report``; the oldest goes when the history is full.
 
         A report with the id of one kept adds its actions to it and keeps its place.
         """
-        with self._lock:
-            for i, kept in enumerate(self._entries):
-                if kept.id == report.id:
-                    actions = kept.actions + tuple(
-                        a for a in report.actions if a not in kept.actions
-                    )
-                    self._entries[i] = replace(kept, actions=actions)
-                    return
-            self._entries.append(report)
+
+        def merged(kept: SavedReport | None) -> SavedReport:
+            if kept is None:
+                return report
+            new = tuple(a for a in report.actions if a not in kept.actions)
+            return replace(kept, actions=kept.actions + new)
+
+        self._entries.update(report.id, merged)
 
     def entries(self) -> tuple[SavedReport, ...]:
         """Saved reports, newest first."""
-        with self._lock:
-            return tuple(reversed(self._entries))
-
-    def get(self, report_id: str) -> SavedReport | None:
-        with self._lock:
-            return next((r for r in self._entries if r.id == report_id), None)
+        return self._entries.values()
 
     def remove(self, report_id: str) -> bool:
         """Forget one report. Return False if it was not kept."""
-        with self._lock:
-            for kept in self._entries:
-                if kept.id == report_id:
-                    self._entries.remove(kept)
-                    return True
-            return False
+        return self._entries.remove(report_id)
 
     def clear(self) -> None:
-        with self._lock:
-            self._entries.clear()
+        """Forget every report."""
+        self._entries.clear()
 
     def __len__(self) -> int:
         return len(self._entries)

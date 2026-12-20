@@ -9,23 +9,19 @@ import csv
 import io
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
 from itertools import islice, zip_longest
+
+from litmetrics.core.io.csv_loader import SAMPLE_BYTES, SEPARATORS, CsvOptions
 
 # Share of values that must agree for a column to count as numeric (or as text).
 # Below it the column is mixed and says nothing about the header.
 _TYPE_THRESHOLD = 0.9
-# Bytes looked at to guess the separator and the header. Enough for many rows of a wide file.
-SAMPLE_BYTES = 64 * 1024
 # Rows compared against the first one to decide whether it is a header.
 SAMPLE_ROWS = 50
 # Bytes decoded at a time when checking the encoding of a file that is not plain ASCII. Large
 # enough to keep the decoder fast (1 MB chunks are 2.4x slower on 569 MB), small enough that
 # the text decoded at once stays far below the size of the file.
 _DECODE_CHUNK = 64 * 1024 * 1024
-
-# Separators that are tried, with the name shown to the user.
-SEPARATORS = {",": "Comma (,)", ";": "Semicolon (;)", "\t": "Tab", "|": "Pipe (|)"}
 
 # Integers and decimals with "." or "," as decimal mark, with optional sign and exponent:
 # "12", "-3.5", "3,5", ".5", "1e-3". Thousands separators ("1.000.000") are not supported.
@@ -34,17 +30,6 @@ _NUMBER = re.compile(r"[+-]?(\d+([.,]\d*)?|[.,]\d+)([eE][+-]?\d+)?")
 # matches neither, and is not supported.
 _COMMA_DECIMAL = re.compile(r"[+-]?\d*,\d+")
 _DOT_DECIMAL = re.compile(r"[+-]?\d*\.\d+")
-
-
-@dataclass(frozen=True)
-class CsvOptions:
-    """How to read a CSV file. Frozen so it can be hashed and used in cache keys."""
-
-    separator: str = ","
-    encoding: str = "utf-8"
-    has_header: bool = True
-    # Decimal mark of the numbers: "." or "," (European files, separated by ";").
-    decimal: str = "."
 
 
 def detect_options(data: bytes) -> CsvOptions:

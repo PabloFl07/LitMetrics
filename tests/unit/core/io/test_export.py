@@ -114,28 +114,6 @@ def test_export_does_not_change_the_dataset():
 
 
 @pytest.mark.parametrize(
-    ("source", "part", "name", "expected"),
-    [
-        ("sales.csv", None, "Parquet", "sales.parquet"),
-        ("shop.db", "orders", "CSV", "shop_orders.csv"),
-        ("report.v2.xlsx", "Sheet 1", "Feather", "report.v2_Sheet 1.feather"),
-        ("data", None, "CSV", "data.csv"),
-        ("", None, "CSV", "dataset.csv"),
-    ],
-    ids=["plain-file", "table-of-a-database", "dots-in-name", "no-extension", "no-name"],
-)
-def test_export_file_name(source, part, name, expected):
-    """The download is named after the source, its table and the new format.
-
-    Case: two tables of one database download with the same name and overwrite each other, a
-    name with dots loses part of it, or an empty name gives a file called ``.csv``.
-    Affects: core/io/export.py (export_file_name)
-    How: builds the name for each case and compares it.
-    """
-    assert export.export_file_name(source, part, name) == expected
-
-
-@pytest.mark.parametrize(
     ("typed", "name", "expected"),
     [
         ("orders 2024", "CSV", "orders 2024.csv"),

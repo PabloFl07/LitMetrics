@@ -143,7 +143,9 @@ explaining the reason again, for example: *"cache this per section, not per meas
   Spearman still takes 9.5 s, so it stays on the sample.
 - **R-P4. Duplicates and distinct values are the most expensive exact counts.**
   - `df.duplicated()`: 3.9 s. With `pd.util.hash_pandas_object(df, index=False).duplicated()`,
-    2.6 s. Skipped when a column has a different value in every row.
+    2.6 s. Skipped when a column has a different value in every row. `quality.duplicated_rows`
+    (equal but for letter case and spaces) hashes the rows over the cheap columns first and
+    compares only the candidates, on codes: 0.7 s on 3 M rows x 17 columns.
   - Distinct values: sort numbers, hash the rest. On 3 M rows:
 
     | Column | `value_counts` (hash) | `np.sort` + compare neighbours |
@@ -165,7 +167,7 @@ explaining the reason again, for example: *"cache this per section, not per meas
 - **R-P7. Row previews are capped.** Rows with missing values, text examples and the outliers
   drawn in a boxplot use `head(n)` or `sample(n)`, with `n` in `ProfileConfig`.
 - **R-P8. Threads per column, only where the GIL is released.** `core/parallel.map_columns`
-  runs one column per thread (`ProfileConfig.workers`, up to 8). numpy sorting and arithmetic
+  runs one column per thread (`ComputeConfig.workers`, up to 8). numpy sorting and arithmetic
   release the GIL: 8 float columns counted by sorting take 182 ms in 8 threads, 590 ms in one.
   pandas' hash tables do not: 8 `value_counts` take 3.1 s in threads and 2.9 s without. Numeric
   summaries (`numeric_stats`) are computed with numpy per column for the same reason: 185 ms
@@ -236,7 +238,7 @@ operations are what the rules rely on.
 ### Load and Profile, before and after the rules R-L2 to R-P8
 
 3 M rows, 18 columns (569 MB CSV), Python 3.14, pandas 3.1, NumPy 2.5, pyarrow 26, 20-core Linux,
-`ProfileConfig.workers = 8`.
+`ComputeConfig.workers = 8`.
 
 | Step | Before | After |
 |---|---:|---:|

@@ -7,10 +7,6 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
-import pandas as pd
-from pandas.api import types as ptypes
-
-from litmetrics.config import VisualizeConfig
 from litmetrics.core.schema import SemanticType
 
 
@@ -177,6 +173,16 @@ FILTER_TYPES: dict[str, type[RowFilter]] = {
 }
 
 
+# Where a chart starts; the person changes them in the editor.
+# Bars of a histogram.
+HISTOGRAM_BINS = 30
+# Intervals a numeric x axis of a bar or line chart is cut into.
+AXIS_INTERVALS = 10
+# Rows an interval needs for its mean, median, min or max to be drawn. Fewer make lone spikes
+# and drops that look like a trend.
+MIN_ROWS = 5
+
+
 @dataclass(frozen=True)
 class DataSpec:
     """What a chart shows: everything that changes its data, and nothing else (R-V3).
@@ -201,11 +207,11 @@ class DataSpec:
     value: str | None = None
     group: str | None = None
     agg: Agg = Agg.COUNT
-    bins: int = 30
+    bins: int = HISTOGRAM_BINS
     top_k: int = 20
     time_unit: TimeUnit = TimeUnit.AUTO
     trim: bool = True
-    min_rows: int = VisualizeConfig.min_rows_per_point
+    min_rows: int = MIN_ROWS
     filters: tuple[RowFilter, ...] = ()
 
 
@@ -297,8 +303,3 @@ def value_name(spec: DataSpec) -> str:
     if spec.value is None or spec.agg == Agg.COUNT:
         return "Rows"
     return f"{spec.agg.capitalize()} of {spec.value}"
-
-
-def is_number(column: pd.Series) -> bool:
-    """Whether ``column`` holds numbers (booleans are numeric to pandas, not here)."""
-    return ptypes.is_numeric_dtype(column) and not ptypes.is_bool_dtype(column)

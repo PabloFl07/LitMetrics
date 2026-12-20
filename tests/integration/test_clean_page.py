@@ -1,5 +1,5 @@
 """Integration tests of the Cleaning page through AppTest: the page with its real state
-(``ui/state.py``), its cached cleaner (``ui/cache.py``) and the engine (``core/clean/``), on
+(``ui/state/``), its cached cleaner (``ui/cache.py``) and the engine (``core/clean/``), on
 ``dirty.customers``.
 
 Elements of an earlier run are stale after ``.run()``, so they are looked up again each time.
@@ -54,7 +54,7 @@ def test_picking_an_action_becomes_your_decision():
 
     Case: the selector keeps showing the old action, or the decision is lost on the rerun
     because the selector's key changed with the action.
-    Affects: ui/pages/clean/page.py (_step, _decide), ui/state.py (clean decisions),
+    Affects: ui/pages/clean/step_card.py (step_card, _decide), ui/state/ (clean decisions),
     core/clean/engine.py (resolve)
     How: changes the action of the negative incomes from "make missing" to "drop rows", then
     goes back.
@@ -76,7 +76,7 @@ def test_domain_rules_show_as_their_own_stage():
 
     Case: domain rules kept in state but not passed to the engine, or a rule between two
     date columns failing in the page.
-    Affects: ui/pages/clean/page.py (_run), core/clean/detectors.py (domain)
+    Affects: ui/pages/clean/page.py (clean_page), core/clean/detectors/invalid.py (domain)
     How: sets one rule in the session (as "Apply rules" does) and looks for its finding.
     """
     at = _start()
@@ -92,7 +92,7 @@ def test_using_the_clean_dataset_makes_it_active():
     """ "Use the clean dataset" makes the result the active dataset, the original kept.
 
     Case: the clean frame not typed again (no schema), or an id that is not the run's key.
-    Affects: ui/pages/clean/page.py (_use_clean), ui/cache.py (keep_dataset), ui/state.py
+    Affects: ui/pages/clean/page.py (_use_clean), ui/cache.py (keep_dataset), ui/state/
     How: clicks the button and checks the active dataset and what the page shows after it.
     """
     at = _start()
@@ -113,7 +113,7 @@ def test_exporting_the_clean_dataset_keeps_the_original_active():
 
     Case: the dialog failing on a dataset that is not the active one (it used to read the
     active dataset from the session), or exporting switching the active dataset.
-    Affects: ui/pages/clean/page.py (_actions, _clean_dataset), ui/sidebar.py (export_dialog)
+    Affects: ui/pages/clean/page.py (_actions, _clean_dataset), ui/export_dialog.py (export_dialog)
     How: clicks the button and checks the dialog's download and the active dataset. The file
     name and bytes are not checked: AppTest defers them to the click in the browser.
     """
@@ -133,8 +133,8 @@ def test_using_the_clean_dataset_saves_its_report_and_it_can_be_deleted():
 
     Case: the report lost when the clean dataset becomes the active one (the run is gone),
     or a delete button that removes nothing.
-    Affects: ui/pages/clean/page.py (_use_clean, _history, _saved), ui/cache.py (report history),
-    core/clean/history.py, core/clean/report.py (render_*)
+    Affects: ui/pages/clean/page.py (_use_clean), ui/pages/clean/report_tab.py (history, _saved),
+    ui/cache.py (report history), core/clean/history.py, core/clean/report.py (render_*)
     How: uses the clean dataset, opens the Report tab, checks the saved report and its
     downloads, then deletes it.
     """
@@ -222,7 +222,7 @@ def test_edited_general_rules_are_used_and_marked_until_saved():
     Case: the editor writing to the chosen ruleset instead of a copy, a changed value not
     reaching the run, or an invalid edit applied anyway.
     Affects: ui/pages/clean/rules_editor.py (open_editor, _apply, _validate, _rule_data),
-    ui/pages/clean/ruleset_panel.py (prepare, _edited), core/clean/ruleset.py (ruleset_of,
+    ui/pages/clean/ruleset_source.py (prepare, edited), core/clean/ruleset/reading.py (ruleset_of,
     condition_value)
     How: opens the editor on "litmetrics-1", types a share that is not a number and
     applies (refused), then lowers the share of its negatives rule to 0 so it decides the
@@ -251,7 +251,7 @@ def test_a_rule_on_each_value_is_built_from_the_editor():
 
     Case: the measure list missing ``value`` for negatives, the typed value kept as text,
     or the new scope not reaching the ruleset.
-    Affects: ui/pages/clean/rules_editor.py (_measures, _rule_data), core/clean/ruleset.py
+    Affects: ui/pages/clean/rules_editor.py (_measures, _rule_data), core/clean/ruleset/reading.py
     (condition_value, ruleset_of), core/clean/engine.py (rules on each value)
     How: turns "litmetrics-1"'s rule into "negatives whose value < -0.5: drop_rows in
     number columns", applies, and checks the negative incomes are dropped by the rule.
@@ -278,8 +278,9 @@ def test_general_rules_are_listed_in_the_steps_even_without_a_match():
     Case: a rule that decides nothing being invisible in the feed (the user cannot tell it
     is there) or with the dot of one that matches, or a rule that decides not linked to its
     findings.
-    Affects: ui/pages/clean/page.py (_steps, _rule, _step), core/clean/engine.py
-    (steps_by_rule), ui/pages/clean/ruleset_panel.py (_rules, rule_card)
+    Affects: ui/pages/clean/steps_tab.py (draw, _rule), ui/pages/clean/step_card.py (step_card),
+    core/clean/steps.py (steps_by_rule), ui/pages/clean/ruleset_panel.py (_rules),
+    ui/pages/clean/rule_cards.py (rule_card)
     How: "litmetrics-1"'s negatives rule matches nothing on ``customers``; after
     lowering its share to 0 it decides the negative incomes, whose tag names it.
     """
@@ -306,9 +307,9 @@ def test_a_general_rule_can_be_turned_off_without_editing_the_ruleset():
     listed, its card in the panel still active, the ruleset marked as edited,
     the rule on again after visiting the Report tab, or its choice passed to the rule that
     takes its place in another ruleset.
-    Affects: ui/pages/clean/page.py (_rule, _active, _with_off), ui/state.py
-    (clean_rules_off), core/clean/engine.py (Step.if_on, found_if_on),
-    ui/pages/clean/ruleset_panel.py (_take, rule_card)
+    Affects: ui/pages/clean/steps_tab.py (_rule), ui/pages/home.py (_active), ui/pages/clean/page.py
+    (_with_off), ui/state/clean.py (set_clean_rule_on), core/clean/steps.py (Step.if_on,
+    found_if_on), ui/pages/clean/ruleset_source.py (_take), ui/pages/clean/rule_cards.py (rule_card)
     How: a ruleset that drops the rows of the negative incomes (made missing by default):
     turns its rule off, opens Report and comes back, and turns it on. Off again, it then
     chooses "litmetrics-1".
@@ -361,9 +362,9 @@ def test_a_column_rule_can_be_turned_off_and_still_shows_what_breaks_it():
 
     Case: the finding gone with the rule, its values still changed, its selector offering
     actions that do nothing, or the user's choice for it hidden (no Reset) or lost.
-    Affects: ui/pages/clean/page.py (_step, _action, _check_active, _check_without_step),
-    ui/state.py (clean_checks_off), core/clean/engine.py (Step.off),
-    ui/pages/clean/column_rules.py (draw)
+    Affects: ui/pages/clean/step_card.py (step_card, _action, check_active),
+    ui/pages/clean/steps_tab.py (_check_without_step), ui/state/clean.py (set_clean_check_on),
+    core/clean/steps.py (Step.off), ui/pages/clean/column_rules.py (draw)
     How: a rule on the ages whose rows the user drops and one that is met; turns both off,
     then the first on again.
     """
@@ -407,7 +408,8 @@ def test_general_rule_card_reads_as_a_sentence_with_its_verb_and_values_in_bold(
 
     Case: the card showing the stored fraction (``0.02``) or the code name of the action, or
     a value written with Markdown that Streamlit reads (a ``*`` or ``:``) instead of showing.
-    Affects: ui/pages/clean/ruleset_panel.py (_rules, sentence_md), core/clean/phrasing.py
+    Affects: ui/pages/clean/ruleset_panel.py (_rules), ui/pages/clean/rule_cards.py (sentence_md),
+    ui/phrasing.py
     How: draws the page with "litmetrics-1" (``negatives`` when ``column_share > 0.02``:
     skip) and reads the Markdown of its card and its help.
     """
@@ -428,8 +430,9 @@ def test_rules_in_the_steps_are_titled_with_the_sentence_of_their_card():
     Case: a finding not linked to its column rule (titled "Values that break 'edad between
     0.0 120.0'"), the two lists of the same rules worded differently, or the code of a rule
     ("negatives whose column_share > 0: skip") inside its entry or that of its finding.
-    Affects: ui/pages/clean/page.py (_steps, _rule, _step, _sentence),
-    ui/pages/clean/ruleset_panel.py (sentence_md), core/clean/detectors.py (domain)
+    Affects: ui/pages/clean/steps_tab.py (draw, _rule), ui/pages/clean/step_card.py (step_card),
+    ui/pages/clean/rule_cards.py (sentence_md), ui/pages/clean/rule_cards.py (sentence_md),
+    core/clean/detectors/invalid.py (domain)
     How: uploads a ruleset whose general rule decides the negative incomes, puts a rule on a
     column and one between two columns in use, looks for the Markdown of each card in the
     header of its entry, and for the code of the rules inside every entry.
@@ -461,8 +464,8 @@ def test_variants_that_affect_a_column_rule_are_warned_about_until_resolved():
 
     Case: the warning missing where rules are written or where they are applied, shown for a
     rule turned off, or kept once the variants are resolved.
-    Affects: ui/pages/clean/column_rules.py (variants_warning, _editor),
-    ui/pages/clean/page.py (_steps), core/clean/engine.py (split_variants)
+    Affects: ui/pages/clean/column_rules_editor.py (variants_warning, editor),
+    ui/pages/clean/steps_tab.py (draw), core/clean/steps.py (split_variants)
     How: a rule on one spelling of "A Coruña"; counts the warnings in Steps, with the editor
     open, with the rule turned off, and with the cities in Title Case.
     """
@@ -492,7 +495,7 @@ def test_column_rules_are_listed_in_the_steps_even_without_a_finding():
     Case: a rule just created missing from the feed because no value breaks it, its dot in
     the panel saying that it matches, or the same rule written twice breaking the page (two
     widgets with one key).
-    Affects: ui/pages/clean/page.py (_steps, _check_without_step), core/clean/engine.py
+    Affects: ui/pages/clean/steps_tab.py (draw, _check_without_step), core/clean/steps.py
     (steps_by_check), ui/pages/clean/column_rules.py (draw)
     How: puts in use a rule that is broken (twice) and one that is met, and reads the entries
     with the filters All and Applied.
@@ -519,9 +522,9 @@ def test_steps_show_what_affected_them_and_rules_not_checked():
     Case: the dialog failing or pointing to other steps, its button on a finding nothing
     changed, or a rule on a column left as text shown as applied or with the dot of a rule
     that matches.
-    Affects: ui/pages/clean/page.py (_step, _influences, _result, _effect,
-    _influences_dialog), core/clean/engine.py (Step.after), ui/pages/clean/column_rules.py
-    (draw)
+    Affects: ui/pages/clean/step_card.py (step_card), ui/pages/clean/step_dialogs.py (influences,
+    _result, _effect, influences_dialog), core/clean/steps.py (Step.after),
+    ui/pages/clean/column_rules.py (draw)
     How: puts a true/false rule in use, leaves its column as text, reads the entry of the
     rule, and opens the dialog of the missing values of "ciudad" (its "?" made missing).
     """
@@ -554,7 +557,7 @@ def test_leaving_a_finding_is_a_decision_only_when_the_user_picks_it():
 
     Case: the default shown as already chosen, so the user cannot choose it, or the selector
     keeping the choice after Reset.
-    Affects: ui/pages/clean/page.py (_step, _action, _decide), core/clean/engine.py
+    Affects: ui/pages/clean/step_card.py (step_card, _action, _decide), core/clean/steps.py
     (Step.status)
     How: leaves the missing values of "ciudad" (nothing by default) as they are, then resets.
     """
@@ -580,7 +583,7 @@ def test_a_rule_with_your_decision_takes_it_and_gives_it_back():
 
     Case: "You" kept although the rule decides the same, or the user's decision lost when the
     rule goes.
-    Affects: ui/pages/clean/page.py (_step, _action), core/clean/engine.py (resolve)
+    Affects: ui/pages/clean/step_card.py (step_card, _action), core/clean/engine.py (resolve)
     How: drops the rows of the negative incomes, uploads a ruleset whose rule does so, and
     goes back to "litmetrics-1".
     """
@@ -606,8 +609,8 @@ def test_your_decision_can_be_found_and_reset_while_a_rule_decides_the_same():
 
     Case: the choice kept but hidden behind the rule: "Forget my decision" counts it, no step
     shows it, and it decides again without warning when the rule goes.
-    Affects: ui/pages/clean/page.py (_steps, _step, _action), core/clean/engine.py
-    (Step.confirmed, Step.chosen_by_user)
+    Affects: ui/pages/clean/steps_tab.py (draw), ui/pages/clean/step_card.py (step_card, _action),
+    core/clean/steps.py (Step.confirmed, Step.chosen_by_user)
     How: drops the rows of the negative incomes, uploads a ruleset whose rule does so, filters
     by "Decided by you", resets that step and goes back to "litmetrics-1".
     """
@@ -640,7 +643,8 @@ def test_an_action_blocked_by_a_limit_can_still_be_picked():
 
     Case: the selector showing the blocked action as already chosen: picking it again changes
     nothing, so the user cannot go over the limit.
-    Affects: ui/pages/clean/page.py (_action), core/clean/engine.py (Step.status, _settle)
+    Affects: ui/pages/clean/step_card.py (_action), core/clean/steps.py (Step.status),
+    core/clean/engine.py (_settle)
     How: uploads a ruleset that may not drop rows, so dropping the duplicates is blocked, and
     picks that action in their selector, which must be empty.
     """
@@ -664,8 +668,9 @@ def test_page_starts_with_no_ruleset_and_offers_the_built_in_ones():
 
     Case: the page taking a built-in ruleset's rules before the user chose one, the empty
     ruleset shown as edited, or the built-in rulesets missing from the box.
-    Affects: ui/pages/clean/ruleset_panel.py (prepare, _choices, _rows, _box, _read,
-    _edited), core/clean/ruleset.py (empty_ruleset, built_in_rulesets)
+    Affects: ui/pages/clean/ruleset_source.py (prepare, choices, read, edited),
+    ui/pages/clean/ruleset_panel.py (_rows, _box), core/clean/ruleset/saved.py (empty_ruleset,
+    built_in_rulesets)
     How: draws the page and reads the box, the ruleset in use and the badge.
     """
     at = _start()
@@ -683,7 +688,7 @@ def test_no_ruleset_saves_under_a_free_name_and_downloads_only_with_rules(rulese
     Case: Save offering "my ruleset" when ``my-ruleset.json`` exists, so its Save button
     starts disabled; the empty ruleset's description offered as the new one's; or Download
     giving a file with no rules.
-    Affects: ui/pages/clean/ruleset_panel.py (_save_dialog, _free_name, _download)
+    Affects: ui/pages/clean/ruleset_files.py (save_dialog, _free_name, download)
     How: with ``my-ruleset.json`` already saved, opens Save on "No ruleset" and reads its
     fields and button, then reads Download before and after putting a column rule in use.
     """
@@ -714,9 +719,10 @@ def test_ruleset_box_lists_every_ruleset_and_uses_deletes_and_removes_them(rules
     Case: a ruleset impossible to delete from the app; a file deleted without asking, or the
     wrong one; the box's header naming another ruleset than the one in use; or the page left
     on a ruleset that no longer exists.
-    Affects: ui/pages/clean/ruleset_panel.py (_box, _rows, _row, _confirm_delete,
-    _delete_saved, _remove_uploaded, prepare), ui/lists.py, ui/state.py (clean_chosen,
-    remove_clean_ruleset), core/clean/ruleset.py (delete_ruleset)
+    Affects: ui/pages/clean/ruleset_panel.py (_box, _rows, _row), ui/pages/clean/ruleset_files.py
+    (confirm_delete, _delete_saved, remove_uploaded), ui/pages/clean/ruleset_source.py (prepare),
+    ui/lists.py, ui/state/clean.py (set_clean_chosen, remove_clean_ruleset),
+    core/clean/ruleset/saved.py (delete_ruleset)
     How: with two saved rulesets and one uploaded, uses the second, deletes it (canceling
     once) and removes the uploaded one, reading the box and the folder after each step.
     """
@@ -756,8 +762,8 @@ def test_save_writes_the_changes_over_the_saved_ruleset_in_use(rulesets_dir):
     Case: Save opening the dialog (or writing a new file) for a ruleset that already has one,
     a file written under its ruleset's name instead of its own ("Mi receta" in
     ``receta.json``), or "Edited" still shown after saving.
-    Affects: ui/pages/clean/ruleset_panel.py (_save_button, _update, _edited),
-    core/clean/ruleset.py (update_ruleset)
+    Affects: ui/pages/clean/ruleset_files.py (save_button, _update),
+    ui/pages/clean/ruleset_source.py (edited), core/clean/ruleset/saved.py (update_ruleset)
     How: saves a ruleset as ``receta.json`` named "Mi receta", uses it, adds a column rule,
     saves and reads the file.
     """
@@ -784,7 +790,7 @@ def test_a_column_rule_added_marks_the_ruleset_as_edited():
 
     Case: the badge comparing only the general rules and limits, so a column rule the user
     added (which "Save" would write) looks already saved.
-    Affects: ui/pages/clean/ruleset_panel.py (_edited, draw)
+    Affects: ui/pages/clean/ruleset_source.py (edited), ui/pages/clean/ruleset_panel.py (draw)
     How: draws the page with "No ruleset", then puts one column rule in use and reruns.
     """
     at = _start()
@@ -800,7 +806,7 @@ def test_saved_ruleset_is_chosen_and_reads_back_with_its_column_rules(rulesets_d
 
     Case: the file missing the column rules, a name with spaces giving a bad file name, or
     the page going back to the ruleset it started with after saving.
-    Affects: ui/pages/clean/ruleset_panel.py (_save_dialog, _save), core/clean/ruleset.py
+    Affects: ui/pages/clean/ruleset_files.py (save_dialog, _save), core/clean/ruleset/saved.py
     (save_ruleset, file_stem)
     How: sets a column rule, saves as "Mi receta" and reads the file in the test folder.
     """
@@ -825,8 +831,8 @@ def test_loaded_ruleset_applies_only_the_column_rules_this_dataset_can_check():
 
     Case: one column rule naming a missing column making the whole ruleset fail, or rules
     left out without telling the user.
-    Affects: ui/pages/clean/ruleset_panel.py (_uploaded, prepare, _take),
-    ui/pages/clean/column_rules.py (draw), core/clean/domain.py (applicable)
+    Affects: ui/pages/clean/ruleset_files.py (_uploaded), ui/pages/clean/ruleset_source.py (prepare,
+    _take), ui/pages/clean/column_rules.py (draw), core/clean/domain.py (applicable)
     How: uploads a ruleset with one general rule and two column rules, one on a column
     ``customers`` lacks.
     """
@@ -852,7 +858,8 @@ def test_a_file_that_is_not_a_ruleset_is_refused_and_the_rules_stay():
     """Uploading another JSON (a chart configuration) says why and changes nothing.
 
     Case: any JSON taken as an empty ruleset, silently removing every rule.
-    Affects: ui/pages/clean/ruleset_panel.py (_uploaded), core/clean/ruleset.py (parse_ruleset)
+    Affects: ui/pages/clean/ruleset_files.py (_uploaded), core/clean/ruleset/reading.py
+    (parse_ruleset)
     How: uploads ``{"kind": "bar"}`` and checks the message and the rules in use.
     """
     at = _start()
@@ -868,8 +875,8 @@ def test_column_rule_compared_with_another_column_is_applied_from_the_editor():
     Case: the operator staying ``between`` (which cannot compare two columns) after switching
     to *column*, the typed value being kept instead of the column picked, or the rows of the
     editor not seeded from the rules in use.
-    Affects: ui/pages/clean/column_rules.py (open_editor, _target_changed, _validate, _apply),
-    core/clean/domain.py (check_from_text)
+    Affects: ui/pages/clean/rules_editor.py (open_editor, _validate, _apply),
+    ui/pages/clean/column_rules_editor.py (_target_changed), core/clean/domain.py (check_from_text)
     How: starts with ``fecha_baja between`` two dates, opens the editor, switches the row to
     *column*, picks ``fecha_alta`` and applies.
     """

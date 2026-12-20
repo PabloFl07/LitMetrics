@@ -64,7 +64,7 @@ def test_same_data_gives_the_same_profile_in_every_format(name):
     floats when a column has gaps, booleans as 0/1) and the schema or the counts drift, so the
     same data gets another profile depending on the file it came in.
     Affects: core/io/formats.py, every loader, core/io/sniffing.py, core/io/arrow_table.py,
-    core/schema.py, core/profile.py (base_profile), core/columns.py (numeric/datetime_stats)
+    core/schema.py, core/profile.py (base_profile), core/columns (numeric/datetime_stats)
     How: reads ``survey_frame`` written in each format and compares types, missing and distinct
     counts, the statistics of ``rating`` and the range of ``answered`` with the original frame.
     """
@@ -190,9 +190,7 @@ def test_issues_report_of_a_file_lists_its_issues_by_severity():
         schema,
         issues,
         settings,
-        memory="4 KB",
-        generated_at=datetime(2026, 11, 25),
-        version="0.0.0",
+        report.ReportHeader("4 KB", datetime(2026, 11, 25), "0.0.0"),
     )
     summary = re.findall(r"^\| (High|Medium|Low) \| ([^|]+) \|", markdown, flags=re.MULTILINE)
     assert len(summary) == len(issues)

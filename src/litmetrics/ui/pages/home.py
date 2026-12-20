@@ -143,15 +143,7 @@ def _active(dataset: LoadedDataset, pages: dict[str, st.Page]) -> None:
             f"Active dataset · {len(in_memory)} in memory "
             f"({text.format_bytes(cache.cached_bytes())}), switch in the sidebar"
         )
-        # Keyed container: the stylesheets turn these metrics into cards.
-        with st.container(key="headline"):
-            rows, cols, fmt = st.columns(3)
-        for where, label, value, icon in (
-            (rows, "Rows", f"{dataset.n_rows:,}", "table_rows"),
-            (cols, "Columns", f"{dataset.n_cols:,}", "view_column"),
-            (fmt, "Format", dataset.format, "description"),
-        ):
-            where.metric(label, value, icon=f":material/{icon}:", border=True)
+        style.dataset_headline(dataset)
         profile, clean, chart, load = st.columns(4)
         profile.page_link(pages["profile"], label="Profile it", icon=":material/query_stats:")
         clean.page_link(pages["clean"], label="Clean it", icon=":material/cleaning_services:")
