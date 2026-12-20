@@ -23,6 +23,15 @@ change behavior).
 
 ### Fixed
 
+- Cleaning a dataset with more than 256 applied steps (about 130 columns or more) could take data
+  already cleaned as the original, ignore a decision or fail.
+- A CSV whose rows end with a separator no longer has its values under the wrong column. Row
+  names without a header (R's `write.table`) are kept as a column instead of lost.
+- Codes written with digits keep their digits: columns of postal codes with leading zeros and of
+  ids with more than 15 digits are text when a CSV is loaded, and Cleaning no longer turns codes
+  and phone numbers into numbers by default (it still offers it).
+- "Use the clean dataset" and "Export clean dataset" give the same data. The first one could turn
+  a column left as text into numbers, losing the values that were not.
 - A pie of the sum of a column names its values after it ("Sum of income"), not "Rows".
 
 ## [0.7.0] - 2026-12-11

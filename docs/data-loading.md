@@ -283,6 +283,15 @@ the clearer error messages, so the table below describes its errors:
 
 Notes:
 
+- **Rows with more fields than the header** (`_read_uneven`). pandas takes the first fields as the
+  index. When the extra fields are empty (a separator at the end of each row) they are left out;
+  otherwise they are row names the header does not name (R's `write.table`), and become
+  columns called `Unnamed: 0`... Rows of different lengths are still "malformed".
+- **Codes written with digits** (`_restore_codes`). pandas reads `01001` as 1001. The columns of
+  whole numbers that may have lost something (the file has a field with leading zeros, or a
+  float is too long to be exact) are read again as text, and stay text if `values.are_codes`
+  says so. The same function decides it for text columns in `schema.py` and in Cleaning. The
+  search for zeros is R-L6 in `docs/performance.md`.
 - Exceptions are chained (`raise ReadError(...) from e`), so the original pandas error is kept
   in the traceback for debugging.
 - `UnicodeDecodeError` should be rare: the encoding was already checked on the whole file.

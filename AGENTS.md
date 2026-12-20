@@ -51,7 +51,8 @@ src/litmetrics/
     quality.py      What counts as a duplicate row, a constant column, a rare value, an outlier or a
                     spelling variant: one definition for every page (table in its docstring)
     measures.py     Elementary measures of one column (finite values, counts, quantiles, bins)
-    values.py       Kind of values a dtype holds, and work on distinct values
+    values.py       Kind of values a dtype holds, work on distinct values, and what counts as a
+                    code written with digits (``are_codes``: the CSV reader, schema and Cleaning)
     profile.py      Base pass (missing, distinct, duplicates), correlation, issues and
                     ISSUE_INFO (title, severity, why, action of each kind of issue)
     clean/          Cleaning (docstring of clean/__init__.py lists its modules): vocabulary,

@@ -61,6 +61,11 @@ explaining the reason again, for example: *"cache this per section, not per meas
 - **R-L5. Give Arrow's memory back after reading.** The pyarrow engine allocates through Arrow's
   pool, which keeps freed blocks. After reading 569 MB the process held 1.9 GB more for a
   525 MB DataFrame; `pa.default_memory_pool().release_unused()` brings it down to 0.95 GB.
+- **R-L6. Look for leading zeros in the bytes, not in the columns.** Codes such as `01001` must be
+  read as text, but almost no file has them. A regex over the raw bytes (pyarrow's RE2, 16 MB
+  blocks in 8 threads, nothing copied) takes 0.15 s on 574 MB, against 1 s in one thread. Only
+  when it finds one are the columns of whole numbers read again as text: 3.7 s instead of 0.5 s
+  to load that file.
 
 ## 2. Cache (`ui/cache.py`)
 
