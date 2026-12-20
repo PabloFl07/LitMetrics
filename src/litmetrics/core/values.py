@@ -27,6 +27,18 @@ type OnUniques = Callable[[pd.Series], pd.Series]
 # Kinds of column, from its dtype. Part of the ruleset format (the scope of a rule).
 KINDS = ("number", "text", "category", "date", "boolean", "other")
 
+# Digits a float64 always holds exactly. A column of longer integers loses its last digits as
+# soon as one value is missing, and different ids become the same number.
+EXACT_DIGITS = 15
+# Digits from which a "+" or groups of digits read as a phone number, not as an amount.
+_PHONE_DIGITS = 9
+# A zero before other digits ("01234", "0 800 123"), without a unit after them ("05 %").
+_LEADING_ZERO = r"\s*0 ?\d[^%€$]*$"
+_LONG_INTEGER = rf"\s*[+-]?\d{{{EXACT_DIGITS + 1},}}\s*$"
+_INTERNATIONAL = r"\s*\+\d[\d ]{7,}$"
+_GROUPED = r"\s*\d+(?: \d+)+\s*$"
+_THOUSANDS = r"\s*\d{1,3}(?: \d{3})+\s*$"
+
 
 def kind_of(column: pd.Series) -> str:
     """The kind of ``column`` (``KINDS``) from its dtype."""
@@ -60,6 +72,29 @@ def is_number(column: pd.Series) -> bool:
 
 def is_date(column: pd.Series) -> bool:
     return ptypes.is_datetime64_any_dtype(column)
+
+
+def are_codes(texts: pd.Series) -> bool:
+    """Whether distinct ``texts`` that read as numbers are codes, which a number would spoil:
+    postal codes, phone numbers, long ids.
+
+    The one definition for who turns text into numbers: the CSV reader, ``schema`` when a file
+    is loaded, and Cleaning. One value with a leading zero is enough: a column of postal codes
+    may have only a couple of them. The other signs must be in most of the values, since a
+    single odd one among amounts is a typo.
+    """
+    if texts.empty:
+        return False
+    if texts.str.match(_LEADING_ZERO).any():
+        return True
+    grouped = texts.str.match(_GROUPED)
+    # "612 34 56 78" is not how thousands are written. "612 345 678" is, but amounts are not
+    # all as long as each other.
+    digits = texts[grouped].str.count(r"\d")
+    phones = not digits.empty and digits.min() == digits.max() >= _PHONE_DIGITS
+    odd = grouped if phones else grouped & ~texts.str.match(_THOUSANDS)
+    code = odd | texts.str.match(_LONG_INTEGER) | texts.str.match(_INTERNATIONAL)
+    return bool(code.mean() > 0.5)
 
 
 def codes_and_uniques(column: pd.Series) -> tuple[np.ndarray, pd.Series]:

@@ -31,6 +31,7 @@ from pandas.tseries.api import guess_datetime_format
 from litmetrics.core.io.base import LoadedDataset
 from litmetrics.core.quality import CLEAR_FALSE, CLEAR_TRUE
 from litmetrics.core.sampling import sample
+from litmetrics.core.values import are_codes
 
 # A text column is categorical if it has at most this many distinct values...
 CATEGORICAL_MAX_UNIQUE = 50
@@ -120,8 +121,9 @@ def infer_schema(df: pd.DataFrame) -> Schema:
     )
 
 
-def infer_semantic_type(series: pd.Series) -> SemanticType:
-    """Guess the semantic type of one column.
+def infer_semantic_type(series: pd.Series, *, parse_text: bool = True) -> SemanticType:
+    """Guess the semantic type of one column. Without ``parse_text``, text is never taken as
+    numbers or dates.
 
     The checks go from the most to the least specific, and the first match wins:
     first the dtype pandas already gave the column, then the content of text columns.
@@ -151,9 +153,9 @@ def infer_semantic_type(series: pd.Series) -> SemanticType:
     # Lowercase the (at most two) distinct values, not every row.
     if unique <= 2 and {v.lower() for v in values.unique()} <= _BOOLEAN_WORDS:
         return SemanticType.BOOLEAN
-    if _looks_numeric(values):
+    if parse_text and _looks_numeric(values):
         return SemanticType.NUMERIC
-    if _looks_like_datetime(values):
+    if parse_text and _looks_like_datetime(values):
         return SemanticType.DATETIME
     # (Almost) all distinct and (almost) no spaces: codes like "A-001" or emails, not sentences.
     # Dirty files have a few broken values ("con espacio@gmail.com"): same margin as repeats.
@@ -206,14 +208,14 @@ def _looks_numeric(values: pd.Series) -> bool:
     """Say whether a text column holds numbers, apart from a few dirty values.
 
     The column was read as text because some values are not numbers ("cincuenta", "41 años",
-    "26.809,81 €"). A column with leading zeros ("01234") holds codes such as postal codes,
-    which lose their zeros as numbers: it stays text.
+    "26.809,81 €"). A column of codes (postal codes with leading zeros, ids longer than a number
+    can hold: ``values.are_codes``) stays text.
     """
     picked = sample(values, INFER_SAMPLE)
     if pd.to_numeric(picked, errors="coerce").notna().mean() < NUMERIC_MIN_PARSED:
         return False
-    # Every value, not the sample: a postal code column may have only a couple of them.
-    return not values.str.match(r"\s*0\d").any()
+    # Every distinct value, not the sample: few postal codes may start with a zero.
+    return not are_codes(pd.Series(values.unique(), dtype="str"))
 
 
 def _looks_like_datetime(values: pd.Series) -> bool:
@@ -405,3 +407,30 @@ def prepare_dataset(dataset: LoadedDataset) -> tuple[LoadedDataset, Schema]:
         dataset, df=result.df, unparsed=result.unparsed, unparsed_values=result.unparsed_values
     )
     return typed, result.schema
+
+
+def prepare_cleaned(dataset: LoadedDataset) -> tuple[LoadedDataset, Schema]:
+    """``prepare_dataset`` for the result of Cleaning: its columns are typed without losing any
+    value, so the dataset used and the one exported are what its report says.
+
+    Text that reads as numbers stays text: Cleaning has a step for it (``numbers``), so it is
+    text because that step was left. Cleaning has none for dates, so text becomes dates, but
+    only when every value is one.
+    """
+    df = dataset.df
+    schema = infer_schema(df)
+    unparsed = apply_schema(df, schema).unparsed
+    numbers = {
+        c.name
+        for c in schema.columns
+        if c.semantic_type is SemanticType.NUMERIC and not ptypes.is_numeric_dtype(df[c.name])
+    }
+    as_text = numbers | {name for name, count in unparsed.items() if count}
+    columns = tuple(
+        dataclasses.replace(c, semantic_type=infer_semantic_type(df[c.name], parse_text=False))
+        if c.name in as_text
+        else c
+        for c in schema.columns
+    )
+    result = apply_schema(df, Schema(columns))
+    return dataclasses.replace(dataset, df=result.df), result.schema

@@ -87,6 +87,87 @@ def test_ragged_rows_are_a_read_error():
 
 
 @pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(b"name,age\nAna,20,\nLuis,21,\n", id="one-separator"),
+        pytest.param(b"name,age\nAna,20,,\nLuis,21,,\n", id="two-separators"),
+        pytest.param(b"name,age\nAna,20,\nLuis,21\n", id="only-some-rows"),
+    ],
+)
+def test_separator_at_the_end_of_the_rows_is_ignored(data):
+    """Rows that end with a separator keep each value under its own name.
+
+    Case: pandas takes the first column as the index, so ``name`` held the ages and the names
+    were lost, without any message.
+    Affects: core/io/csv_loader.py (_read_uneven)
+    How: reads rows with empty fields after the last one and checks every column.
+    """
+    df = _load(data).df
+    assert df.to_dict("list") == {"name": ["Ana", "Luis"], "age": [20, 21]}
+
+
+@pytest.mark.parametrize("first", ["0", "r0"], ids=["numbers", "text"])
+def test_row_names_without_a_header_become_a_column(first):
+    """Row names the header does not name (R's ``write.table``) are kept as a first column.
+
+    Case: the names taken as the index and lost, or the values moved one column to the left.
+    Numbers from 0 are the hard case: as an index they look like the usual one.
+    Affects: core/io/csv_loader.py (_read_uneven, _restore_codes)
+    How: reads rows with one field more than the header, the last one a code with zeros.
+    """
+    df = _load(f"city,cp\n{first},Vigo,01001\n{first[:-1]}1,Lugo,27001\n".encode()).df
+    assert list(df.columns) == ["Unnamed: 0", "city", "cp"]
+    assert str(df["Unnamed: 0"].iloc[0]) == first
+    assert df["city"].tolist() == ["Vigo", "Lugo"]
+    assert df["cp"].tolist() == ["01001", "27001"]
+
+
+@pytest.mark.parametrize(
+    ("data", "options"),
+    [
+        pytest.param(b"n,cp\n1,28001\n2,01001\n", CsvOptions(), id="last-column"),
+        pytest.param(b"cp,n\n28001,1\n01001,2\n", CsvOptions(), id="first-column"),
+        pytest.param(b'n,cp\n1,"28001"\n2,"01001"\n', CsvOptions(), id="quoted"),
+        pytest.param(b"n,cp\r\n1,28001\r\n2,01001", CsvOptions(), id="end-of-file"),
+        pytest.param(b"28001\t1\n01001\t2\n", CsvOptions("\t", has_header=False), id="tabs"),
+        pytest.param(
+            "n,cp\n1,28001\n2,01001\n".encode("utf-16"), CsvOptions(encoding="utf-16"), id="utf-16"
+        ),
+        pytest.param(
+            b"n,cp\n" + b"1,28001\n" * 2_100_000 + b"2,01001\n3,28001\n" + b"1,28001\n" * 99,
+            CsvOptions(),
+            id="deep-in-a-large-file",
+        ),
+    ],
+)
+def test_codes_keep_their_leading_zeros(data, options):
+    """A column of postal codes is read as it is written, whatever the place of the zeros.
+
+    Case: pandas reads "01001" as 1001. The search for zeros misses a field with no separator
+    on one side, in quotes, or past the first block it looks at.
+    Affects: core/io/csv_loader.py (_has_leading_zeros, _restore_codes), core/values.py
+    How: reads one code with a zero among others without it; the other column stays numeric.
+    """
+    df = _load(data, options).df
+    cp = next(name for name in df.columns if name in ("cp", "column_1"))
+    assert {"01001", "28001"} == set(df[cp].unique())
+    assert pd.api.types.is_integer_dtype(df.drop(columns=cp).iloc[:, 0])
+
+
+def test_ids_too_long_for_a_number_stay_different():
+    """Ids of 23 digits are text: as floats they would all be the same value.
+
+    Case: 2 ids merged into 1.2345678901234568e+22, with no value reported as lost.
+    Affects: core/io/csv_loader.py (_is_rounded, _restore_codes), core/values.py (are_codes)
+    How: reads two ids that differ in the last digit, next to amounts with decimals.
+    """
+    ids = ["12345678901234567890123", "12345678901234567890124"]
+    df = _load(f"id,x\n{ids[0]},1.5\n{ids[1]},2.0\n".encode()).df
+    assert df["id"].tolist() == ids
+    assert df["x"].tolist() == [1.5, 2.0]
+
+
+@pytest.mark.parametrize(
     ("data", "message"),
     [
         (b"  \n", "'f.csv' is empty."),

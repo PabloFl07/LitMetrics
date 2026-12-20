@@ -136,8 +136,8 @@ class Cleaner:
         self.store = store if store is not None else Checkpoints()
         self.workers = workers
         self._lock = threading.Lock()
-        if self.store.states.get(dataset_id) is None:
-            self.store.states.put(dataset_id, (df, StatsBook.of(df, workers)))
+        # Not in the store, which drops its oldest states: every run starts from this one.
+        self._loaded = df, StatsBook.of(df, workers)
 
     def run(
         self,
@@ -183,7 +183,7 @@ class Cleaner:
     def _start(
         self, ruleset: Ruleset | None, decisions: Mapping[str, str] | None, ctx: Context
     ) -> _Run:
-        chain = _Chain(self.store, self.dataset_id, self.workers)
+        chain = _Chain(self.store, self.dataset_id, self._loaded, self.workers)
         return _Run(chain, ruleset or built_in_ruleset(), decisions or {}, ctx)
 
 
@@ -405,11 +405,20 @@ class _Run:
 
 
 class _Chain:
-    """The states of one run, from the input: computed only when something reads them."""
+    """The states of one run, from the input: computed only when something reads them.
 
-    def __init__(self, store: Checkpoints, root: str, workers: int) -> None:
+    Args:
+        store: Where the states after each operation are kept. It may drop any of them.
+        root: The key of the input (the dataset's id).
+        loaded: The input: the dataset as loaded, with its statistics.
+        workers: Threads computing column statistics.
+    """
+
+    def __init__(
+        self, store: Checkpoints, root: str, loaded: tuple[pd.DataFrame, StatsBook], workers: int
+    ) -> None:
         self.store, self.workers = store, workers
-        self.root = root
+        self.root, self.loaded = root, loaded
         self.keys: list[str] = [root]
         self.ops: list[ops.Op] = []
 
@@ -424,12 +433,13 @@ class _Chain:
 
     def state(self, at: int | None = None) -> tuple[pd.DataFrame, StatsBook]:
         """The state after the first ``at`` operations (the current one by default): from the
-        store, or from the nearest stored one by replaying."""
+        store, or by replaying from the nearest stored one, or from the input if none is."""
         end = len(self.ops) if at is None else at
         start = end
-        while (found := self.store.states.get(self.keys[start])) is None:
-            start -= 1  # the root is always stored, so this stops
-        df, stats = found
+        found = None
+        while start > 0 and (found := self.store.states.get(self.keys[start])) is None:
+            start -= 1
+        df, stats = self.loaded if found is None else found
         for i in range(start, end):
             op = self.ops[i]
             df = op.apply(df)

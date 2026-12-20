@@ -6,7 +6,9 @@ the first key is the dataset's own id. Two runs that applied the same operations
 order reach the same key, so a state is reused whatever decision led to it, and a key never
 needs invalidating: a different history is a different key.
 
-``Checkpoints`` keeps every state of the recent runs (LRU, a bounded number). Thanks to
+``Checkpoints`` keeps the states of the recent runs (LRU, a bounded number: any of them can be
+gone, and is then computed again). The dataset as loaded is not one of them: the engine keeps it
+(``engine.Cleaner``), since every other state can be rebuilt from it. Thanks to
 copy-on-write a state shares the columns it did not change with the one before it, so a
 checkpoint per step costs about the columns that step changed.
 """

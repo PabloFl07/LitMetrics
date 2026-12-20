@@ -21,7 +21,7 @@ from litmetrics.core.clean.engine import Cleaner, CleanRun
 from litmetrics.core.clean.history import EXPORTED, USED
 from litmetrics.core.clean.ruleset import Ruleset
 from litmetrics.core.io.base import LoadedDataset
-from litmetrics.core.schema import prepare_dataset
+from litmetrics.core.schema import Schema, prepare_cleaned
 from litmetrics.ui import cache, export_dialog, state, style
 from litmetrics.ui.pages.clean import (
     column_rules,
@@ -125,9 +125,8 @@ def _actions(run: CleanRun, dataset: LoadedDataset) -> None:
         width="stretch", help="Download the result as a file, to work with it later.",
     ):  # fmt: skip
         saved = report_tab.entry_of(run, dataset, EXPORTED)
-        export_dialog.export_dialog(
-            _clean_dataset(run, dataset), "clean", partial(cache.save_report, saved)
-        )
+        clean, _ = _clean_dataset(run, dataset)
+        export_dialog.export_dialog(clean, "clean", partial(cache.save_report, saved))
     decided = len(state.get_clean_decisions())
     st.button(
         {0: "No decisions of yours", 1: "Forget my decision"}.get(
@@ -145,18 +144,21 @@ def _use_clean(run: CleanRun, dataset: LoadedDataset) -> None:
     id, so using it twice does not keep it twice. Its report goes to the history.
     """
     cache.save_report(report_tab.entry_of(run, dataset, USED))
-    clean, schema = prepare_dataset(_clean_dataset(run, dataset))
+    clean, schema = _clean_dataset(run, dataset)
     cache.keep_dataset(run.key, clean, schema)
     state.switch_dataset(clean, run.key, schema)
     st.toast(f"Now using {clean.name}.", icon=":material/done_all:")
 
 
-def _clean_dataset(run: CleanRun, dataset: LoadedDataset) -> LoadedDataset:
-    """The result of ``run`` as a dataset: the original's name with "(clean)", same format."""
+def _clean_dataset(run: CleanRun, dataset: LoadedDataset) -> tuple[LoadedDataset, Schema]:
+    """The result of ``run`` as a typed dataset, with its schema: the original's name with
+    "(clean)", same format. The same one is used and exported."""
     applied = sum(s.applied for s in run.steps)
-    return LoadedDataset(
-        run.df,
-        f"{dataset.name} (clean)",
-        dataset.format,
-        {**dataset.details, "Cleaned": f"ruleset {run.ruleset}, {applied} steps applied"},
+    return prepare_cleaned(
+        LoadedDataset(
+            run.df,
+            f"{dataset.name} (clean)",
+            dataset.format,
+            {**dataset.details, "Cleaned": f"ruleset {run.ruleset}, {applied} steps applied"},
+        )
     )

@@ -2,6 +2,7 @@
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from litmetrics.core import values as vals
 
@@ -47,3 +48,28 @@ def test_normalized_codes_ignore_case_and_spaces_only_in_text():
     assert text[4] == -1
     numbers = vals.normalized_codes(pd.Series([1.0, 1.0, 2.0, np.nan]))
     assert numbers[0] == numbers[1] != numbers[2]
+
+
+@pytest.mark.parametrize(
+    ("texts", "codes"),
+    [
+        pytest.param(["28001", "01001", "08012"], True, id="postal-codes"),
+        pytest.param(["612 34 56 78", "699 11 22 33"], True, id="phones-in-pairs"),
+        pytest.param(["612 345 678", "699 111 222"], True, id="phones-in-threes"),
+        pytest.param(["+34612345678", "+34699111222"], True, id="international-phones"),
+        pytest.param(["1234567890123456", "1234567890123457"], True, id="long-ids"),
+        pytest.param(["1 200", "12 500", "1 200 000"], False, id="thousands"),
+        pytest.param(["05 %", "10 %"], False, id="unit-after-the-zero"),
+        pytest.param(["0", "0.5", "-3", "10"], False, id="amounts"),
+        pytest.param(["10", "20", "30", "1234567890123456"], False, id="one-odd-value"),
+        pytest.param([], False, id="empty"),
+    ],
+)
+def test_codes_are_told_from_amounts(texts, codes):
+    """Postal codes, phones and long ids are codes; amounts with spaces or units are not.
+
+    Case: phones converted to numbers by default, or "1 200 000" no longer offered as one.
+    Affects: core/values.py (are_codes), used by the CSV reader, schema.py and Cleaning
+    How: classifies short lists of texts of each kind.
+    """
+    assert vals.are_codes(pd.Series(texts, dtype="str")) is codes

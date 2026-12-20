@@ -8,6 +8,7 @@ from litmetrics.core.clean.findings import Choice, Context, Finding, counted, te
 from litmetrics.core.clean.stats import StatsBook
 from litmetrics.core.clean.vocabulary import Action, Kind
 from litmetrics.core.quality import FALSE_WORDS, TRUE_WORDS
+from litmetrics.core.values import EXACT_DIGITS, are_codes
 
 # Characters removed before reading a text as a number: units and thousands spaces.
 NUMBER_DECORATION = "%€$ "
@@ -49,7 +50,8 @@ def _numbers(values: pd.Series) -> np.ndarray:
 
 
 def numbers_as_text(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Finding]:
-    """A text column of numbers, some with units ("10 %", "1 200 €")."""
+    """A text column of numbers, some with units ("10 %", "1 200 €"). Codes written with digits
+    (postal codes, phones, long ids) are offered but left as they are by default."""
     findings = []
     for s in text_columns(stats):
         values = pd.Series(s.counts.index, dtype="str")
@@ -64,13 +66,17 @@ def numbers_as_text(df: pd.DataFrame, stats: StatsBook, ctx: Context) -> list[Fi
         if share < NUMBERS_MIN_SHARE:
             continue
         unreadable = s.counts[~readable]
+        codes = are_codes(values[readable])
         findings.append(Finding(
             Kind.NUMBERS, s.name, f"Numbers stored as text in '{s.name}'",
             f"{share:.0%} of the distinct values are numbers, some with units."
             + (f" {int(unreadable.sum()):,} are not and become missing." if len(unreadable)
+               else "")
+            + (" They look like codes (leading zeros, phone numbers or more than "
+               f"{EXACT_DIGITS} digits), which a number does not keep as written." if codes
                else ""),
             s.present, "values", counted(unreadable if len(unreadable) else s.counts),
             (Choice(Action.APPLY, "Make it a number", ops.ToNumber(s.name, NUMBER_DECORATION)),),
-            Action.APPLY if unreadable.empty else Action.SKIP,
+            Action.APPLY if unreadable.empty and not codes else Action.SKIP,
         ))  # fmt: skip
     return findings

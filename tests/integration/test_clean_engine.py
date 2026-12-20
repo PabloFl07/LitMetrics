@@ -10,6 +10,7 @@ from dataclasses import replace
 import pandas as pd
 import pytest
 from fixtures import dirty
+from fixtures.files import sqlite_tables
 from fixtures.rulesets import FILL_RULES, rule, when
 from fixtures.rulesets import ruleset as ruleset_data
 
@@ -23,6 +24,9 @@ from litmetrics.core.clean.steps import (
     steps_by_rule,
 )
 from litmetrics.core.clean.vocabulary import Action, DecidedBy, Status
+from litmetrics.core.io import formats
+from litmetrics.core.io.base import LoadedDataset, Source
+from litmetrics.core.schema import SemanticType, prepare_cleaned, prepare_dataset
 
 # The fill rules (``fixtures/rulesets.py``) as a parsed ruleset.
 FILL = ruleset_of(ruleset_data(rules=list(FILL_RULES)))
@@ -332,6 +336,80 @@ def test_changing_a_decision_reuses_the_steps_before_it():
     assert warm.key == cold.key
     pd.testing.assert_frame_equal(warm.df, cold.df)
     assert (warm.df["weight_kg"] < 9_000).all()
+
+
+def test_more_steps_than_checkpoints_still_start_from_the_loaded_data():
+    """A run with more operations than states kept never takes a cleaned state as the input.
+
+    Case: the dataset as loaded was dropped from the store, and a later state was saved in its
+    place: the next runs cleaned data already cleaned, or failed with ``IndexError``.
+    Affects: core/clean/engine.py (Cleaner, _Chain.state), core/clean/checkpoints.py
+    How: cleans 6 columns with spaces keeping 3 states, then leaves one column as it is, and
+    compares each run with a cleaner that keeps every state.
+    """
+    df = pd.DataFrame({f"c{i}": [f" a{i}", "b ", "n/a", "d"] * 5 for i in range(6)})
+    few, all_kept = Cleaner(df, "wide", Checkpoints(3)), Cleaner(df, "wide")
+    for decisions in ({}, {"spaces/c0": Action.SKIP}, {}):
+        run = few.run(decisions=decisions, today=dirty.TODAY)
+        expected = all_kept.run(decisions=decisions, today=dirty.TODAY)
+        assert len(run.ops) > 3
+        pd.testing.assert_frame_equal(run.df, expected.df)
+        assert run.steps == expected.steps
+
+
+def _loaded(table: pd.DataFrame) -> LoadedDataset:
+    """``table``, of text columns, read from a SQLite file and typed as the Load page does."""
+    source = Source(sqlite_tables({"t": table}), "t.db", "id")
+    dataset, _ = prepare_dataset(formats.load(source, formats.detect_options(source)))
+    return dataset
+
+
+def test_codes_are_not_made_numbers_by_default():
+    """Postal codes and phones stay as written, and can still be made numbers; amounts are.
+
+    Case: Cleaning undid what the loader protects: "01001" became 1001 without being asked.
+    Affects: core/clean/detectors/types.py (numbers_as_text), core/values.py (are_codes),
+    core/schema.py
+    How: cleans a table of codes, phones and amounts, with the defaults and then choosing the
+    conversion of the codes.
+    """
+    table = pd.DataFrame({
+        "cp": [f"0{1000 + i}" for i in range(30)],
+        "phone": [f"612 34 56 {i + 10}" for i in range(30)],
+        "price": [f"1 {i + 100} €" for i in range(30)],
+    })  # fmt: skip
+    cleaner = Cleaner(_loaded(table).df, "codes")
+    run = cleaner.run(today=dirty.TODAY)
+    assert run.df["cp"].astype("str").tolist() == table["cp"].tolist()
+    assert run.df["phone"].tolist() == table["phone"].tolist()
+    assert run.df["price"].iloc[0] == 1100
+    assert "look like codes" in _step(run, "numbers/cp").finding.reason
+    chosen = cleaner.run(decisions={"numbers/cp": "apply"}, today=dirty.TODAY)
+    assert chosen.df["cp"].iloc[0] == 1000
+
+
+def test_clean_dataset_has_the_values_of_its_run():
+    """The dataset used or exported after Cleaning loses nothing its report does not say.
+
+    Case: typing the result again turned a column left as text into numbers, and its values
+    that were not numbers became missing: the dataset used was not the one exported.
+    Affects: core/schema.py (prepare_cleaned), ui/pages/clean/page.py (_clean_dataset)
+    How: cleans a table whose columns reach 95% of numbers or dates only once "unknown" is made
+    missing. Those with other words keep them; the one where all are dates becomes dates.
+    """
+    gaps = ["unknown"] * 15
+    days = [f"2024-{1 + i % 12:02d}-{1 + i % 28:02d}" for i in range(180)]
+    table = pd.DataFrame({
+        "amount": [str(3 * i + 1) for i in range(177)] + ["abc", "12x", "x"] + gaps,
+        "mostly_dates": [*days[:177], "soon", "later", "never", *gaps],
+        "dates": days + gaps,
+    })  # fmt: skip
+    run = Cleaner(_loaded(table).df, "t").run(today=dirty.TODAY)
+    clean, schema = prepare_cleaned(LoadedDataset(run.df, "t", "SQLite"))
+    assert clean.df.isna().sum().to_dict() == run.df.isna().sum().to_dict()
+    assert {"abc", "12x"} <= set(clean.df["amount"])
+    assert {"soon", "later"} <= set(clean.df["mostly_dates"])
+    assert schema.type_of("dates") is SemanticType.DATETIME
 
 
 @pytest.mark.parametrize(
