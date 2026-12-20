@@ -5,6 +5,8 @@ so the tests cover the values that fool it: times of day, ids that look like num
 files whose first rows are not typical.
 """
 
+import datetime as dt
+
 import pandas as pd
 import pytest
 
@@ -128,6 +130,44 @@ def test_apply_schema_converts_dates_and_categories():
     assert typed.schema.columns[1].pandas_dtype == "category"
     assert typed.unparsed == {"d": 0}
     assert df["d"].dtype != typed.df["d"].dtype
+
+
+def test_date_objects_are_read_as_the_same_dates_written_as_text():
+    """Dates that the reader already gives as ``datetime.date`` end as if parsed from text.
+
+    Case: the shortcut that skips the text gives another dtype, moves a missing date to another
+    row, loses dates outside the nanosecond range (0001, 9999) or reports values as not read.
+    Affects: core/schema.py (infer_semantic_type, apply_schema, _holds_dates, _to_dates)
+    How: types a column of date objects with gaps and the same column as ISO text; compares them.
+    """
+    objects = [dt.date(2024, 1, 2), None, dt.date(1, 1, 1), dt.date(9999, 12, 31)] * 10
+    texts = [None if d is None else d.isoformat() for d in objects]
+    results = []
+    for values in (pd.Series(objects, dtype=object), pd.Series(texts, dtype="str")):
+        df = pd.DataFrame({"d": values})
+        schema = sch.infer_schema(df)
+        assert schema.type_of("d") is T.DATETIME
+        results.append(sch.apply_schema(df, schema))
+    # Same moments: the unit (s, us) depends on how the values arrived, and nothing reads it.
+    pd.testing.assert_frame_equal(
+        *(result.df.astype("datetime64[s]") for result in results), check_freq=False
+    )
+    assert results[0].unparsed == results[1].unparsed == {"d": 0}
+
+
+def test_dates_next_to_datetimes_with_a_timezone_do_not_fail():
+    """A column that mixes dates and datetimes with an offset is converted, not refused.
+
+    Case: a ``datetime`` is also a ``date``, so the shortcut for dates takes the column and
+    pandas raises on mixing values with and without timezone: the file could not be loaded.
+    Affects: core/schema.py (_holds_dates, _to_dates)
+    How: applies DATETIME to a date and a UTC datetime; nothing raises and the date is read.
+    """
+    moment = dt.datetime(2024, 1, 3, 10, tzinfo=dt.UTC)
+    df = pd.DataFrame({"d": pd.Series([dt.date(2024, 1, 2), moment], dtype=object)})
+    dates = sch.apply_schema(df, _schema(d=("object", T.DATETIME))).df["d"]
+    assert dates.dt.tz is None
+    assert dates[0] == pd.Timestamp("2024-01-02")
 
 
 def test_apply_schema_counts_values_that_are_not_dates():

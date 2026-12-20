@@ -46,6 +46,9 @@ explaining the reason again, for example: *"cache this per section, not per meas
     column ignores its own cache: 3.9 s for 3 M dates with a fixed format, against 0.1 s for
     the 1,500 distinct ones. Same result, value for value. Numbers stored as text go the same
     way. When every value is different it costs one `factorize` (75 ms) more.
+  - **Dates that arrive as dates are not parsed** (`schema._holds_dates`). pyarrow gives the ISO
+    dates of a CSV ("2024-01-02") as `datetime.date` objects. Inferring and converting one such
+    column through text took 0.5 s on 500,000 rows; `pd.to_datetime` on the objects takes 25 ms.
   - Text with few distinct values (`categorical` and `boolean` columns in the schema) is
     converted to `category`. A `groupby` on `category` is 2.5× faster (37 ms vs 95 ms), a
     `value_counts` 6× faster (14 ms vs 87 ms), and it uses less memory.
@@ -177,6 +180,9 @@ explaining the reason again, for example: *"cache this per section, not per meas
   pandas' hash tables do not: 8 `value_counts` take 3.1 s in threads and 2.9 s without. Numeric
   summaries (`numeric_stats`) are computed with numpy per column for the same reason: 185 ms
   in threads against 2.8 s for the same measures on a DataFrame.
+  The product of two vectors (`dx @ dy`) starts every thread of BLAS, one per core, and gains
+  nothing: on 3 M values, 7.5 ms and 125 ms of CPU, against 4.9 ms of both with
+  `np.einsum("i,i->", dx, dy)`. Keep `@` for products of matrices (R-P3).
 
 ## 5. Visualization
 

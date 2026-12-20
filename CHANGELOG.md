@@ -18,6 +18,8 @@ change behavior).
 - A chart configuration written by a newer version is refused with a message.
 - Removing a dataset from memory, or clearing the cache, also frees what Cleaning and Compare kept
   of it.
+- A CSV with dates written as 2024-01-02 loads faster (about 0.4 s less per date column on 500,000
+  rows), and a scatter chart no longer keeps every core busy to compute its trend line.
 - Internal structure: the largest modules are now packages (`core/clean/detectors`,
   `core/clean/ruleset`, `core/columns`, `core/compare`, `ui/state`, `ui/charts` and the pages).
 
@@ -32,6 +34,18 @@ change behavior).
   and phone numbers into numbers by default (it still offers it).
 - "Use the clean dataset" and "Export clean dataset" give the same data. The first one could turn
   a column left as text into numbers, losing the values that were not.
+- Outliers of columns with small values (around 0.01) are judged with limits of their scale: every
+  value could be one. The mean that fills a gap is not rounded to 0 either.
+- Compare takes an id column with a missing value as the same ids, not as a large change.
+- "Move to the limit" is no longer offered for column rules with `>` or `<`: the limit itself
+  breaks them.
+- Column rules nothing can meet are refused: `between` with the highest value first, an empty
+  list, or a value that is not a finite number.
+- Infinite values no longer break the range filter of Visualization, nor reach other rows when
+  Cleaning fills missing values. They are found as outliers.
+- An Excel sheet with the headers 2020 (number) and "2020" (text) can be read.
+- Cleaning says when dropping a column is what made rows duplicate.
+- The clean dataset keeps the warnings about values that could not be read and are still empty.
 - A pie of the sum of a column names its values after it ("Sum of income"), not "Rows".
 
 ## [0.7.0] - 2026-12-11

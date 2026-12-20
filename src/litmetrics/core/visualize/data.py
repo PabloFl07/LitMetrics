@@ -388,7 +388,8 @@ def _least_squares(
     """Slope and intercept of the least squares line of ``ys`` on ``xs``, and Pearson's r.
 
     Closed form from the centered sums, in one pass: on 3 M points it takes 20 ms, where
-    ``np.polyfit`` (a least squares solve) plus ``np.corrcoef`` took 155 ms.
+    ``np.polyfit`` (a least squares solve) plus ``np.corrcoef`` took 155 ms. ``einsum`` adds in
+    this thread; ``dx @ dx`` wakes every BLAS thread for a sum too small to share (R-P8).
 
     Returns:
         ``(None, None)`` with fewer than 3 points or when either column is constant.
@@ -396,7 +397,7 @@ def _least_squares(
     if xs.size < 3:
         return None, None
     dx, dy = xs - xs.mean(), ys - ys.mean()
-    sxx, syy, sxy = float(dx @ dx), float(dy @ dy), float(dx @ dy)
+    sxx, syy, sxy = (float(np.einsum("i,i->", a, b)) for a, b in ((dx, dx), (dy, dy), (dx, dy)))
     if sxx <= 0 or syy <= 0:
         return None, None
     slope = sxy / sxx

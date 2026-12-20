@@ -58,7 +58,8 @@ src/litmetrics/
     clean/          Cleaning (docstring of clean/__init__.py lists its modules): vocabulary,
                     findings, detectors/ (one module per group of stages), ops, domain (column
                     rules), ruleset/ (model, reading, writing, saved), checkpoints, the engine
-                    (``Cleaner.run``), the steps it gives and the report
+                    (``Cleaner.run``), the steps it gives, the report, and the
+                    result as a dataset (``result.clean_dataset``)
     compare/        Two datasets compared: common columns, one distance from 0 to 1 per common
                     column (KS, TVD, shared values) with a verdict, and the detail of one column.
                     What is measured of one dataset alone is kept with it (``KeptColumns``)

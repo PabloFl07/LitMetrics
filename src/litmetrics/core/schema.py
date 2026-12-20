@@ -16,6 +16,7 @@ like the rest. Conversions parse each distinct value once (``_by_unique``): date
 """
 
 import dataclasses
+import datetime
 import re
 import warnings
 from collections.abc import Callable, Iterable, Mapping
@@ -29,6 +30,7 @@ from pandas.api import types as ptypes
 from pandas.tseries.api import guess_datetime_format
 
 from litmetrics.core.io.base import LoadedDataset
+from litmetrics.core.io.conversions import types_in
 from litmetrics.core.quality import CLEAR_FALSE, CLEAR_TRUE
 from litmetrics.core.sampling import sample
 from litmetrics.core.values import are_codes
@@ -144,6 +146,8 @@ def infer_semantic_type(series: pd.Series, *, parse_text: bool = True) -> Semant
         return SemanticType.NUMERIC
     if isinstance(series.dtype, pd.CategoricalDtype):
         return SemanticType.CATEGORICAL
+    if _holds_dates(series):
+        return SemanticType.DATETIME
 
     # 2. Text column (object/string dtype): look at the values.
     values = series.dropna().astype(str)
@@ -216,6 +220,16 @@ def _looks_numeric(values: pd.Series) -> bool:
         return False
     # Every distinct value, not the sample: few postal codes may start with a zero.
     return not are_codes(pd.Series(values.unique(), dtype="str"))
+
+
+def _holds_dates(series: pd.Series) -> bool:
+    """Whether every value of ``series`` is a ``datetime.date``, with no time of day.
+
+    That is how the pyarrow reader gives the ISO dates of a CSV ("2024-01-02"). They are dates
+    already: writing them as text to parse them again took 0.5 s on 500,000 rows (R-L2). A column
+    that also holds datetimes, which may have a timezone, is not one of these.
+    """
+    return types_in(series) == {datetime.date}
 
 
 def _looks_like_datetime(values: pd.Series) -> bool:
@@ -340,6 +354,8 @@ def _to_dates(series: pd.Series) -> pd.Series:
     """``series`` as timezone-naive ``datetime64``. Values that are not dates become missing."""
     if ptypes.is_datetime64_any_dtype(series):
         dates = series
+    elif _holds_dates(series):
+        dates = pd.to_datetime(series)
     else:
         fmt, dayfirst = _date_format(series)
 
