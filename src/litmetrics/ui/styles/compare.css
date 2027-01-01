@@ -1,0 +1,123 @@
+/*
+ * Compare page. Rules of writing: frame.css.
+ */
+
+/* ---------- swap: the button between A and B ------------------------------------------------
+ * 44 px, the least a touch target should be. Its label stays for screen readers only.
+ */
+.st-key-lm-swap button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.st-key-lm-swap button [data-testid="stMarkdownContainer"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- summary: "A -> B" in the headline cards -----------------------------------------
+ * "A ->" is in italics in the Markdown: drawn upright, smaller, in the text color of A. It wraps
+ * on a narrow card instead of being cut.
+ */
+.st-key-lm-summary [data-testid="stMetricValue"],
+.st-key-lm-summary [data-testid="stMetricValue"] * {
+  overflow: visible;
+  overflow-wrap: normal;
+  word-break: normal;
+  white-space: normal;
+}
+
+.st-key-lm-summary [data-testid="stMetricValue"] {
+  font-size: 1.125rem;
+}
+
+.st-key-lm-summary [data-testid="stMetricValue"] em {
+  font-size: 0.75em;
+  font-style: normal;
+  color: var(--lm-accent-text);
+}
+
+/* ---------- row (picked): a column of the list ----------------------------------------------
+ * The button of the row is laid over it, invisible: the whole row is its target, and the dot,
+ * name, type and distance underneath are what the eye reads.
+ */
+[class*="st-key-lm-row--"] {
+  position: relative;
+  min-height: 44px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  /* Streamlit gives rows a negative vertical margin, for which neighbours would overlap, and lets
+   * them scroll, which the button laid over would trigger. */
+  margin-block: 0;
+  overflow: hidden;
+}
+
+[class*="st-key-lm-row--"]:hover,
+[class*="st-key-lm-row--picked--"] {
+  background-color: var(--lm-accent-soft);
+}
+
+[class*="st-key-lm-row--picked--"] {
+  box-shadow: inset 3px 0 0 var(--lm-accent);
+}
+
+[class*="st-key-lm-row--"] code {
+  padding: 0;
+  background-color: transparent;
+  overflow-wrap: break-word;
+}
+
+/* The type, smaller than the name above it. */
+[class*="st-key-lm-row--"] [data-testid="stCaptionContainer"] p {
+  font-size: 0.75rem;
+}
+
+[class*="st-key-lm-row--"] [data-testid="stElementContainer"]:has([data-testid="stButton"]) {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: auto;
+}
+
+/* Its tooltip wraps the button: every wrapper must fill the row to be clickable. */
+[class*="st-key-lm-row--"] :is([data-testid="stButton"], [data-testid="stButton"] *) {
+  width: 100%;
+  height: 100%;
+}
+
+[class*="st-key-lm-row--"] button {
+  opacity: 0;
+}
+
+[class*="st-key-lm-row--"]:has(button:focus-visible) {
+  outline: 2px solid var(--lm-accent-text);
+  outline-offset: -2px;
+}
+
+/* ---------- only-one-side, only-b: columns the other dataset does not have ------------------*/
+.st-key-lm-only-one-side {
+  padding-top: 8px;
+  border-top: 1px solid var(--lm-line);
+}
+
+.st-key-lm-only-b strong {
+  font-weight: inherit;
+  color: var(--lm-side-b-text);
+}
+
+/* ---------- distance, verdict: the detail of a column ---------------------------------------*/
+.st-key-lm-distance strong {
+  font-family: var(--lm-font-mono);
+  font-size: 1.75rem;
+  font-weight: 500;
+}
+
+.st-key-lm-verdict {
+  padding: 8px 16px;
+  border-radius: 8px;
+  background-color: var(--lm-page);
+}

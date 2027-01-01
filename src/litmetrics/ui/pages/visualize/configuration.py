@@ -1,4 +1,4 @@
-"""The whole chart as a file: Reset, and "Save / load" next to it above the editor. The file is
+"""The whole chart as a file: Reset, and "Save / load" next to it above the chart. The file is
 written and read by ``core/visualize/saved.py``; here the widgets are set from it.
 """
 
@@ -27,13 +27,13 @@ def actions(
     st.button(
         "Reset",
         icon=":material/restart_alt:",
+        type="tertiary",
         key="viz_reset",
         on_click=_reset,
         args=(spec.kind,),
         help=f"Back to the starting options of the {spec.kind} chart, filters included.",
     )
-    # Stretched: next to "Reset" in a narrow editor, a content-width label was cut short.
-    with st.popover("Save / load", icon=":material/save:", width="stretch"):
+    with st.popover("Save / load chart", icon=":material/save:", type="primary"):
         name = state.kept_widget(
             st.text_input,
             "File name",

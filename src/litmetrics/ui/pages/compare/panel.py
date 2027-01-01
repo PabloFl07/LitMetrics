@@ -112,22 +112,27 @@ def _picked(changes: Changes) -> compare.ColumnChange:
 def _list(shown: list[tuple[int, compare.ColumnChange]], picked: compare.ColumnChange) -> None:
     """One clickable row per column: verdict dot, name, type and distance.
 
-    Each row holds a button laid over it (``styles``: ``compare_pick_``), labelled with the
-    column, its verdict and distance for screen readers; the dot shows the verdict to the eye.
+    Each row holds a button laid over it (``styles/compare.css``), labelled with the column, its
+    verdict and distance for screen readers; the dot shows the verdict to the eye.
     """
     height = _LIST_HEIGHT if len(shown) > _LIST_SCROLL_ROWS else "content"
-    with st.container(height=height, border=False, gap=None, key="compare_list"):
+    with st.container(height=height, border=False, gap=None):
         for position, row in shown:
             name, verdict = row.name, row.verdict
-            selected = row is picked
-            key = f"compare_rowsel_{position}" if selected else f"compare_row_{position}"
+            look: style.State | None = "picked" if row is picked else None
             color = shared.VERDICT_COLORS[verdict]
             # wrap=False: a long name wraps inside its own cell, the distance stays on the right.
-            with st.container(
-                key=key, horizontal=True, vertical_alignment="center", gap="small", wrap=False
+            with style.box(
+                "row",
+                position,
+                state=look,
+                horizontal=True,
+                vertical_alignment="center",
+                gap="small",
+                wrap=False,
             ):
                 st.markdown(f":{color}[{_DOT}]", width="content")
-                # The type as a caption: smaller than the name in every variant.
+                # The type as a caption: smaller than the name.
                 with st.container(gap=None, width="stretch"):
                     st.markdown(text.code(name))
                     st.caption(str(row.semantic_type))
@@ -231,11 +236,11 @@ def _footer(structure: compare.Structure) -> None:
     """
     if not (structure.only_a or structure.only_b):
         return
-    with st.container(key="compare_panel_footer", gap="xsmall"):
+    with style.box("only-one-side", gap="xsmall"):
         if structure.only_a:
             names = ", ".join(f":red[~~{text.md(n)}~~]" for n in structure.only_a)
             st.caption(f"Only in A: {names}")
         if structure.only_b:
             names = ", ".join(f"**{text.md(n)}**" for n in structure.only_b)
-            with st.container(key="compare_only_b"):
+            with style.box("only-b"):
                 st.caption(f"Only in B: {names}")

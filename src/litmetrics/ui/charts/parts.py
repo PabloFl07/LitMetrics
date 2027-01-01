@@ -10,12 +10,15 @@ from litmetrics.ui.charts.colors import ChartColors, ChartTheme
 
 # Grid lines: a translucent gray that reads on a light and on a dark background, so it does not
 # depend on the mode the page had when the chart was built.
-SPLIT_LINE = {"type": "dashed", "color": "rgba(128, 128, 128, 0.25)"}
+SPLIT_LINE = {"type": "solid", "color": "rgba(128, 128, 128, 0.14)"}
 # Text without the outline ECharts draws around labels outside a mark (bar ends). ECharts
 # writes them in its own dark gray with a light stroke, and the "streamlit" theme does not
 # recolor them: in dark mode only the stroke could be read and the letters looked hollow.
 # Such labels get the text color of the theme (``ChartColors.emphasis``) instead.
 NO_OUTLINE = {"textBorderWidth": 0, "textBorderColor": "transparent", "textShadowBlur": 0}
+# Text of a tooltip on the color of the theme's buttons, which Streamlit writes in white too.
+_ON_TOOLTIP = "#FFFFFF"
+_TOOLTIP_EDGE = "rgba(255, 255, 255, 0.4)"
 # Entry animation of the series of Profile and Compare.
 ENTRY = {"animationDuration": 700, "animationEasing": "cubicOut"}
 
@@ -56,6 +59,16 @@ def themed(option: dict[str, Any], theme: ChartTheme) -> dict[str, Any]:
     # Only when the chart has a tooltip: adding the key alone would turn one on.
     if isinstance(option.get("tooltip"), dict):
         defaults["tooltip"] = {"textStyle": {"fontFamily": theme.font}}
+        # With several series the tooltip names each one by the dot of its color, and the first
+        # color is that of this background: those keep the surface of the "streamlit" theme.
+        if len(option.get("series", [])) == 1:
+            defaults["tooltip"] = {
+                "backgroundColor": theme.tooltip,
+                # Tells it apart from a bar of its same color under it.
+                "borderColor": _TOOLTIP_EDGE,
+                "borderWidth": 1,
+                "textStyle": {"fontFamily": theme.font, "color": _ON_TOOLTIP},
+            }
     return _merge(defaults, option)
 
 
@@ -76,7 +89,7 @@ def grid() -> dict[str, Any]:
 
 
 def axis(kind: str, formatter: Js | str | None = None, **options: Any) -> dict[str, Any]:
-    """Axis of numbers (``"value"``, ``"log"``) with the dashed grid lines of the app."""
+    """Axis of numbers (``"value"``, ``"log"``) with the faint grid lines of the app."""
     option: dict[str, Any] = {"type": kind, "splitLine": {"lineStyle": SPLIT_LINE}, **options}
     if formatter is not None:
         option["axisLabel"] = {**option.get("axisLabel", {}), "formatter": formatter}
@@ -110,9 +123,13 @@ def outlier_dots(points: list[Any], colors: ChartColors, size: int) -> dict[str,
     }
 
 
-def color_scale(low: float, high: float, stops: list[str], **options: Any) -> dict[str, Any]:
-    """``visualMap`` of a heatmap whose cells go from ``low`` to ``high``, at its right."""
+def color_scale(
+    low: float, high: float, stops: list[str], text_color: str, **options: Any
+) -> dict[str, Any]:
+    """``visualMap`` of a heatmap whose cells go from ``low`` to ``high``, at its right. Its
+    ends are written in ``text_color``."""
     return {
+        "textStyle": {"color": text_color},
         "min": low,
         "max": high,
         "calculable": True,

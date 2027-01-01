@@ -27,10 +27,10 @@ from litmetrics.ui.pages.profile import columns_tab, shared
 
 _CFG = ProfileConfig
 
-_ISSUES_TAB = ":material/warning: Issues"
-_COLUMNS_TAB = ":material/view_column: Columns"
-_MISSING_TAB = ":material/block: Missing values"
-_CORRELATION_TAB = ":material/link: Correlation"
+_ISSUES_TAB = "Issues"
+_COLUMNS_TAB = "Columns"
+_MISSING_TAB = "Missing values"
+_CORRELATION_TAB = "Correlation"
 
 _METHODS: dict[str, CorrelationMethod] = {"Pearson": "pearson", "Spearman": "spearman"}
 
@@ -95,11 +95,11 @@ def _summary(active: shared.Active) -> None:
     st.caption(f"{text.md(dataset.name)} · {dataset.n_rows:,} rows · {columns}")
     style.headline(
         (
-            style.Headline("Missing cells", f"{base.missing_cells_pct:.1f}%", "block"),
-            style.Headline("Rows with missing", f"{base.rows_with_missing:,}", "table_rows"),
-            style.Headline("Duplicate rows", f"{base.duplicate_rows:,}", "content_copy"),
-            style.Headline("Constant columns", base.constant_columns, "horizontal_rule"),
-            style.Headline("Memory", text.format_bytes(base.memory_bytes), "memory"),
+            style.Headline("Missing cells", f"{base.missing_cells_pct:.1f}%"),
+            style.Headline("Rows with missing", f"{base.rows_with_missing:,}"),
+            style.Headline("Duplicate rows", f"{base.duplicate_rows:,}"),
+            style.Headline("Constant columns", base.constant_columns),
+            style.Headline("Memory", text.format_bytes(base.memory_bytes)),
         )
     )
 

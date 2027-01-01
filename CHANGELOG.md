@@ -9,6 +9,10 @@ change behavior).
 
 ### Changed
 
+- New look, in light and dark mode: a navy top bar, a gray page with white cards, navy for
+  what is selected and amber for the active page and tab, Figtree and Roboto Mono. The sidebar has the logo.
+- The kinds of chart of Visualization are in one row above the chart, with Reset and
+  "Save / load chart".
 - One definition of each quality problem for every page (`core/quality.py`). Profile now counts as
   duplicate the rows equal but for letter case and spaces, as Cleaning drops them, and Cleaning
   reports a column with one value and gaps as constant, as Profile does (left alone by default).
@@ -22,6 +26,10 @@ change behavior).
   rows), and a scatter chart no longer keeps every core busy to compute its trend line.
 - Internal structure: the largest modules are now packages (`core/clean/detectors`,
   `core/clean/ruleset`, `core/columns`, `core/compare`, `ui/state`, `ui/charts` and the pages).
+
+### Removed
+
+- The style variants: `--style`, `LITMETRICS_STYLE` and their themes and stylesheets.
 
 ### Fixed
 

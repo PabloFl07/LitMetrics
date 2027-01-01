@@ -391,7 +391,6 @@ CLEAN_CSV = files.csv(clean_frame())
 # Any valid colors: chart builders only place the colors they are given; the theme chooses them.
 CHART_COLORS = ChartColors(
     accent="#4F46E5",
-    accent_light="#A29DF0",
     highlight="#EA580C",
     outlier="#DC2626",
     median="#EA580C",

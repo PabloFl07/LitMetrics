@@ -345,7 +345,7 @@ def test_analyst_writes_a_rule_into_a_ruleset_and_reuses_it_on_another_file(app:
     upload(page, customers)
     go_to(page, "Cleaning")
 
-    side = page.locator(".st-key-clean_side")
+    side = page.locator(".st-key-lm-panel")
     box = side.locator(".st-key-clean_ruleset_box")  # the ruleset box, an expander
 
     def open_box() -> None:
@@ -368,7 +368,7 @@ def test_analyst_writes_a_rule_into_a_ruleset_and_reuses_it_on_another_file(app:
     dialog.get_by_role("button", name="Apply rules").click()
     wait_idle(page)
     expect(page.get_by_role("dialog")).to_have_count(0)
-    expect(side.locator('[class*="st-key-clean_general_rule_"]').last).to_contain_text(
+    expect(side.locator('[class*="st-key-lm-rule--"]').last).to_contain_text(
         "Drop the rows with negative values in number columns"
     )
     expect(side).to_contain_text("Edited")  # the badge: rules added to "No ruleset"
@@ -406,9 +406,7 @@ def test_analyst_writes_a_rule_into_a_ruleset_and_reuses_it_on_another_file(app:
     box.locator('[data-testid="stFileUploaderDropzoneInput"]').set_input_files(ruleset_file)
     wait_idle(page)
     expect(side).to_contain_text("Loaded Clientes (1 rules).")
-    expect(side.locator('[class*="st-key-clean_general_rule_"]').last).to_contain_text(
-        "number columns"
-    )
+    expect(side.locator('[class*="st-key-lm-rule--"]').last).to_contain_text("number columns")
     expect_no_exception(page)
 
     side.get_by_role("button", name="Export clean dataset").click()

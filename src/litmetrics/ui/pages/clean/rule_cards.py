@@ -7,7 +7,7 @@ from typing import Any
 
 import streamlit as st
 
-from litmetrics.ui import phrasing, text
+from litmetrics.ui import phrasing, style, text
 
 
 def header(
@@ -33,16 +33,17 @@ def rule_card(
     help: str | None = None,
 ) -> None:
     """Rule ``i`` of ``kind`` ("general" or "column") as a card: its sentence, with ``help`` as
-    its tooltip. The stylesheet draws a dot at its right edge from its key: gray when the rule
+    its tooltip. The stylesheet draws a dot at its right edge from its state: gray when the rule
     is turned off, else green, or yellow when it matches nothing."""
-    mark = "off_" if not on else "" if matched else "idle_"
-    with st.container(border=True, key=f"clean_{kind}_rule_{mark}{i}"):
+    look: style.State | None = "off" if not on else None if matched else "idle"
+    with style.box("rule", f"{kind}-{i}", state=look, border=True):
         st.markdown(sentence_md(sentence), help=help)
 
 
-def empty_state(key: str, message: str) -> None:
-    """A list of rules with none yet: ``message`` in a dashed zone, as the file uploader's."""
-    with st.container(border=True, key=key):
+def empty_state(kind: str, message: str) -> None:
+    """The list of rules of ``kind`` with none yet: ``message`` in a dashed zone, as the file
+    uploader's."""
+    with style.box("rules-empty", kind, border=True):
         st.caption(message)
 
 

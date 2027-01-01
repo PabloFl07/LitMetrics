@@ -9,7 +9,7 @@ from collections.abc import Iterable
 import streamlit as st
 
 from litmetrics.core import visualize as viz
-from litmetrics.ui import state
+from litmetrics.ui import state, style
 from litmetrics.ui.pages.visualize import keys
 
 
@@ -234,8 +234,8 @@ def _range_filter(numbers: viz.Numbers, column: str, value_key: str) -> list[viz
         on_change=_range_from_slider,
         args=(value_key,),
     )
-    # Keyed for the stylesheet, which hides the +/- of these inputs (docs/styling.md).
-    with st.container(key=f"viz_range_ends_{value_key}"):
+    # The stylesheet hides the +/- of these inputs.
+    with style.box("range-ends", value_key):
         ends = st.columns(2, gap="small")
     for column_box, (label, key) in zip(ends, (("From", low_key), ("To", high_key)), strict=True):
         with column_box:

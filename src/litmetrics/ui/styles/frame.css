@@ -1,0 +1,147 @@
+/*
+ * Frame of the app: mixed tones, top navigation, sidebar, page and keyboard focus.
+ *
+ * Every stylesheet follows the same rules (docs/styling.md):
+ * - Only what ui/theme.toml has no option for.
+ * - Colors only through var(--lm-*), so they follow the theme and the light / dark mode.
+ * - Our elements by part (style.box("card", ...) -> .st-key-lm-card--...), Streamlit's by
+ *   data-testid, ARIA or its named classes (.stMarkdownBadge). Never .st-emotion-cache-*.
+ * - No !important, but over a style attribute (the size of badges).
+ */
+
+:root {
+  /* Edge of what can be dropped on or is off: stronger than a card's. */
+  --lm-border-strong: color-mix(in srgb, var(--lm-border), var(--lm-text) 25%);
+  /* Height of Streamlit's top bar, shared by the top of the sidebar. */
+  --lm-bar: 3.75rem;
+}
+
+/* ---------- Page ----------------------------------------------------------------------------
+ * backgroundColor, which Streamlit paints the page with, is the white of the cards (theme.toml).
+ */
+div[data-testid="stApp"] {
+  background-color: var(--lm-page);
+}
+
+div[data-testid="stMainBlockContainer"] {
+  padding-inline: 36px;
+}
+
+/* ---------- Top navigation ----------------------------------------------------------------
+ * A navy bar in both modes; the active page is underlined in amber. With the light scheme, every
+ * variable used inside the bar has its light value: accent is the navy, surface is white.
+ */
+header[data-testid="stHeader"] {
+  --lm-bar-muted: color-mix(in srgb, var(--lm-surface), var(--lm-accent) 25%);
+  color-scheme: light;
+  height: var(--lm-bar);
+  background-color: var(--lm-accent);
+}
+
+/* Logo, menu, "Running" and the button that opens the sidebar. */
+header[data-testid="stHeader"] *,
+header[data-testid="stHeader"] :has(> img.stLogo)::after {
+  color: var(--lm-surface);
+}
+
+header[data-testid="stHeader"] img.stLogo {
+  filter: brightness(0) invert(1);
+}
+
+header[data-testid="stHeader"] button:hover {
+  background-color: color-mix(in srgb, var(--lm-accent), var(--lm-surface) 15%);
+}
+
+a[data-testid="stTopNavLink"] {
+  height: var(--lm-bar);
+  padding: 0 12px;
+  border-radius: 0;
+  font-weight: 500;
+}
+
+a[data-testid="stTopNavLink"],
+a[data-testid="stTopNavLink"] * {
+  color: var(--lm-bar-muted);
+}
+
+a[data-testid="stTopNavLink"]:hover {
+  background-color: transparent;
+}
+
+a[data-testid="stTopNavLink"]:is(:hover, [aria-current="page"]) * {
+  color: var(--lm-surface);
+}
+
+a[data-testid="stTopNavLink"][aria-current="page"] {
+  background-color: transparent;
+  box-shadow: inset 0 -2px 0 var(--lm-highlight);
+}
+
+a[data-testid="stTopNavLink"][aria-current="page"] p {
+  font-weight: 600;
+}
+
+/* ---------- Logo and sidebar ---------------------------------------------------------------
+ * The top of the sidebar is as high as the bar. The name is written here, not in the SVG: an image
+ * cannot use the fonts of the page.
+ */
+div[data-testid="stSidebarHeader"] {
+  height: var(--lm-bar);
+  margin-bottom: 20px;
+}
+
+/* The line under the logo, drawn here because the header is narrower than the sidebar. */
+div[data-testid="stSidebarContent"] {
+  background: linear-gradient(var(--lm-border), var(--lm-border)) 0 calc(var(--lm-bar) - 1px) / 100% 1px no-repeat;
+}
+
+/* Around the logo: a link, but on Home. */
+:has(> img.stLogo) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+:has(> img.stLogo)::after {
+  content: "LitMetrics";
+  font-family: var(--lm-font);
+  font-size: 1.125rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--lm-text);
+}
+
+/* Section labels: small spaced capitals. */
+section[data-testid="stSidebar"] label[data-testid="stWidgetLabel"] p {
+  font-size: 0.71875rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--lm-text-muted);
+}
+
+/* ---------- Text ---------------------------------------------------------------------------*/
+div[data-testid="stMarkdown"] :is(p, li) {
+  font-size: 0.875rem;
+}
+
+div[data-testid="stCaptionContainer"],
+div[data-testid="stCaptionContainer"] p {
+  font-size: 0.8125rem;
+  opacity: 1;
+  color: var(--lm-text-muted);
+}
+
+/* ---------- Keyboard focus ------------------------------------------------------------------
+ * Streamlit draws focus on inputs, not on every control.
+ */
+:is(a, button, summary, [role="tab"]):focus-visible {
+  outline: 2px solid var(--lm-accent-text);
+  outline-offset: 2px;
+}
+
+/* Inside the bar: white, and inwards, because the links are as high as the bar. */
+header[data-testid="stHeader"] :is(a, button):focus-visible {
+  outline-color: var(--lm-surface);
+  outline-offset: -4px;
+}

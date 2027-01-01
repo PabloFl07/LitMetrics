@@ -51,7 +51,7 @@ def _header(change: compare.ColumnChange) -> None:
     verdict means.
     """
     verdict = change.verdict
-    with st.container(horizontal=True, horizontal_alignment="distribute", key="compare_head"):
+    with st.container(horizontal=True, horizontal_alignment="distribute"):
         with st.container(gap=None, width="stretch"):
             st.subheader(text.md(change.name), anchor=False)
             st.caption(f"{change.semantic_type} · compared with {change.method.label}")
@@ -59,10 +59,10 @@ def _header(change: compare.ColumnChange) -> None:
             horizontal=True, vertical_alignment="center", width="content", gap="medium"
         ):
             st.badge(verdict, color=shared.VERDICT_COLORS[verdict])
-            with st.container(gap=None, width="content", key="compare_distance"):
+            with style.box("distance", gap=None, width="content"):
                 st.markdown(f"**{change.distance:.3f}**", text_alignment="right")
                 st.caption("distance", text_alignment="right")
-    with st.container(key="compare_explain"):
+    with style.box("verdict"):
         st.markdown(shared.VERDICT_TEXT[verdict])
 
 

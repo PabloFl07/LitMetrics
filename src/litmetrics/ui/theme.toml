@@ -1,0 +1,109 @@
+# The look of LitMetrics: every color, font, size and radius. The stylesheets (ui/styles/) and the
+# charts take theirs from here, through ui/theme.py. How it all fits: docs/styling.md.
+#
+# Navy top bar in both modes, white sidebar, gray page with white cards, Figtree for text and
+# Roboto Mono for data.
+# Night navy (#13233F) is the strong color: primary buttons, the selected option, chart bars. Amber
+# (orangeColor) only marks: the active page and tab, the bar of a chart under the pointer.
+#
+# backgroundColor is the white of cards, inputs, buttons, dialogs and the cells of tables, which
+# Streamlit draws with it. The gray page behind them is dataframeHeaderBackgroundColor, painted by
+# styles/frame.css: with the gray as backgroundColor, tables and buttons would be gray too.
+#
+# baseFontSize is 16 so that Streamlit's controls (0.875rem) have the 14 px of the design; running
+# text goes down to 14 px in styles/frame.css.
+#
+# Navy scale: 50 #EEF2F8 · 100 #DCE4F0 · 200 #B9C8DF · 300 #93A8CA · 400 #6C87B2
+#   500 #4B6898 · 600 #34507F · 700 #243C66 · 800 #1A2D4F · 900 #13233F
+# Light: primary 900, link 800. Dark: primary 500 (white text on it at 5.9:1), link 200.
+# tests/unit/ui/test_theme.py checks the contrast (WCAG AA) of both modes.
+
+[theme]
+font = "'Figtree':https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap"
+headingFont = "'Figtree':https://fonts.googleapis.com/css2?family=Figtree:wght@600;700&display=swap"
+codeFont = "'Roboto Mono':https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500&display=swap"
+baseFontSize = 16
+codeFontSize = "12.5px"
+headingFontSizes = ["28px", "20px", "16px", "15px", "13px", "12px"]
+headingFontWeights = [700, 700, 600, 600, 500, 500]
+metricValueFontSize = "1.5rem"
+metricValueFontWeight = 500
+baseRadius = "10px"
+buttonRadius = "8px"
+showWidgetBorder = true
+linkUnderline = false
+showSidebarBorder = true
+paddingTop = "1.5rem"
+paddingBottom = "3rem"
+
+[theme.light]
+primaryColor = "#13233F"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#FFFFFF"
+codeBackgroundColor = "#EEF1F5"
+textColor = "#152033"
+linkColor = "#1A2D4F"
+borderColor = "#E1E5EB"
+codeTextColor = "#1D3A6B"
+blueColor = "#2563EB"
+blueTextColor = "#1D3A6B"
+blueBackgroundColor = "#E7ECF3"
+greenColor = "#059669"
+greenTextColor = "#065F46"
+greenBackgroundColor = "#DFF0EA"
+yellowColor = "#D97706"
+yellowTextColor = "#7A4F00"
+yellowBackgroundColor = "#F6ECD6"
+redColor = "#DC2626"
+redTextColor = "#8F2A1C"
+redBackgroundColor = "#F7E4DF"
+orangeColor = "#F2A93B"
+orangeTextColor = "#7D4E00"
+orangeBackgroundColor = "#FCF0D9"
+violetColor = "#7C3AED"
+violetTextColor = "#5B21B6"
+violetBackgroundColor = "#ECE6F8"
+grayColor = "#64748B"
+grayTextColor = "#34465F"
+grayBackgroundColor = "#EEF1F5"
+chartCategoricalColors = ["#13233F", "#D98A12", "#0E7490", "#BE185D", "#059669", "#7C3AED", "#64748B", "#CA8A04"]
+chartSequentialColors = ["#EEF2F8", "#DCE4F0", "#B9C8DF", "#93A8CA", "#6C87B2", "#4B6898", "#34507F", "#243C66", "#1A2D4F", "#13233F"]
+dataframeBorderColor = "#EBEEF2"
+dataframeHeaderBackgroundColor = "#F5F6F8"
+dataframeHeaderTextColor = "#4E5A6B"
+
+[theme.dark]
+primaryColor = "#4B6898"
+backgroundColor = "#161E2D"
+secondaryBackgroundColor = "#161E2D"
+codeBackgroundColor = "#1B2538"
+textColor = "#E6EAF0"
+linkColor = "#B9C8DF"
+borderColor = "#26324A"
+codeTextColor = "#C3D0EA"
+blueColor = "#60A5FA"
+blueTextColor = "#93C5FD"
+blueBackgroundColor = "#172641"
+greenColor = "#34D399"
+greenTextColor = "#6EE7B7"
+greenBackgroundColor = "#102D32"
+yellowColor = "#FBBF24"
+yellowTextColor = "#FCD34D"
+yellowBackgroundColor = "#2E2A21"
+redColor = "#F87171"
+redTextColor = "#FCA5A5"
+redBackgroundColor = "#2E1F2C"
+orangeColor = "#F2A93B"
+orangeTextColor = "#FDBA74"
+orangeBackgroundColor = "#2F2620"
+violetColor = "#A78BFA"
+violetTextColor = "#C4B5FD"
+violetBackgroundColor = "#1F1E40"
+grayColor = "#94A3B8"
+grayTextColor = "#CBD5E1"
+grayBackgroundColor = "#1A2236"
+chartCategoricalColors = ["#6C87B2", "#F2A93B", "#22D3EE", "#F472B6", "#34D399", "#A78BFA", "#94A3B8", "#FACC15"]
+chartSequentialColors = ["#13233F", "#1A2D4F", "#243C66", "#34507F", "#4B6898", "#6C87B2", "#93A8CA", "#B9C8DF", "#DCE4F0", "#EEF2F8"]
+dataframeBorderColor = "#26324A"
+dataframeHeaderBackgroundColor = "#0E1420"
+dataframeHeaderTextColor = "#A3B0C4"

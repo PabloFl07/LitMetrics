@@ -14,21 +14,20 @@ class ChartColors:
     """Colors the builders give to their series. Built from the theme by ``ui/theme.py``.
 
     Attributes:
-        accent: Bars and box outline (primaryColor of the theme).
-        accent_light: Lighter tone of ``accent``: top of the bar gradient, box fill.
+        accent: Bars and box outline: the first series color of the theme.
         highlight: Bars under the pointer and marks without a style of their own.
         outlier: Outlier dots of the boxplot.
-        median: Line and label of the median.
-        mean: Line and label of the mean.
-        background: Page background: border of the outlier dots, so overlapping dots separate.
+        median: Line of the median.
+        mean: Line of the mean.
+        background: Color of the card the chart is on: border of the outlier dots, so overlapping
+            dots separate.
         emphasis: The text color: border of the heatmap cell under the pointer, and labels
             outside the marks.
         diverging: Five stops for values in [-1, 1], from negative to positive. Symmetric, with
-            a neutral middle that works on the page background.
+            a neutral middle that works on the card.
     """
 
     accent: str
-    accent_light: str
     highlight: str
     outlier: str
     median: str
@@ -47,8 +46,8 @@ class CompareColors:
     Attributes:
         a: Marks of the reference (A): the accent of the theme.
         b: Marks of the dataset compared with it (B): the theme's yellow, far from the accent.
-        a_text: Text in the color of A (labels), readable on the page (4.5:1).
-        b_text: Same for B: the yellow darkened (light mode) or lightened (dark mode).
+        a_text: Text in the color of A (labels), readable on the card (4.5:1).
+        b_text: Same for B.
         gap: The line at the largest gap of the cumulative curves: the text color.
         neutral: Lines joining A and B in the Quantiles chart.
     """
@@ -68,16 +67,18 @@ class ChartTheme:
     Attributes:
         palette: Series colors, in order (``option["color"]``); the first is the accent.
         font: CSS font family of every text in the chart.
+        tooltip: Background of the tooltip of a chart with one series; its text is white.
     """
 
     palette: tuple[str, ...]
     font: str
+    tooltip: str
 
 
 def with_alpha(color: str, opacity: float) -> str:
     """``#rrggbb`` as ``rgba(...)`` with ``opacity``; unchanged when fully opaque.
 
-    Only ``#rrggbb``: ``theme.palette`` rejects any other format when the theme is read.
+    Only ``#rrggbb``: ``theme.color`` rejects any other format when the theme is read.
     """
     if opacity >= 1:
         return color

@@ -73,7 +73,7 @@ def build_option(data: ChartData, style: StyleSpec, colors: ChartColors) -> dict
     """ECharts option of ``data`` drawn with ``style``."""
     body = _BUILDERS[data.kind](data, style, colors)
     body["series"] = [_compact(s) for s in body["series"]]
-    return {**_frame(data, style), **body}
+    return {**_frame(data, style, colors), **body}
 
 
 def _compact(series: dict[str, Any]) -> dict[str, Any]:
@@ -83,7 +83,7 @@ def _compact(series: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in series.items() if v is not None}
 
 
-def _frame(data: ChartData, style: StyleSpec) -> dict[str, Any]:
+def _frame(data: ChartData, style: StyleSpec, colors: ChartColors) -> dict[str, Any]:
     """Parts every chart shares: colors, title, legend, toolbox and animation."""
     option: dict[str, Any] = {
         # Animation helps few marks change; thousands only slow the browser down (R-V6).
@@ -91,6 +91,7 @@ def _frame(data: ChartData, style: StyleSpec) -> dict[str, Any]:
         "toolbox": {
             "right": 8,
             "top": 0,
+            "iconStyle": {"borderColor": mix(colors.emphasis, colors.background, 0.3)},
             # ECharts' own PNG export: with the colors of the page (light or dark mode).
             "feature": {"restore": {"title": "Reset"}, "saveAsImage": {}},
         },
@@ -142,7 +143,7 @@ def _has_trend(data: ChartData, style: StyleSpec) -> bool:
 def _value_axis(
     name: str, style: StyleSpec, *, scale: bool = False, vertical: bool = True
 ) -> dict[str, Any]:
-    """Value axis: linear or logarithmic, with the dashed grid lines of the app."""
+    """Value axis: linear or logarithmic, with the faint grid lines of the app."""
     kind = "log" if style.log_scale else "value"
     option = axis(kind, axis_formatter(style.axis_format), scale=scale)
     return option | _axis_name(name, vertical=vertical)
@@ -285,6 +286,14 @@ def _order(data: ChartData, sort: SortOrder) -> list[int]:
     return order
 
 
+def _hovered_bar(n_series: int, colors: ChartColors) -> dict[str, Any]:
+    """``emphasis`` of bars: the highlight color on the one under the pointer, or, with several
+    series, the others dimmed (their colors tell them apart)."""
+    if n_series > 1:
+        return {"focus": "series"}
+    return {"itemStyle": {"color": colors.highlight}}
+
+
 def _bar(data: ChartData, style: StyleSpec, colors: ChartColors) -> dict[str, Any]:
     order = _order(data, style.sort)
     labels = [data.categories[i] for i in order]
@@ -311,7 +320,7 @@ def _bar(data: ChartData, style: StyleSpec, colors: ChartColors) -> dict[str, An
                     style,
                     colors,
                 ),
-                "emphasis": {"focus": "series"},
+                "emphasis": _hovered_bar(len(data.series), colors),
                 "large": len(items) > _LARGE,
             }
         )
@@ -407,7 +416,7 @@ def _histogram(data: ChartData, style: StyleSpec, colors: ChartColors) -> dict[s
                 "borderRadius": 0 if split else [3, 3, 0, 0],
             },
             "label": _value_label(labels, "top", style, colors),
-            "emphasis": {"focus": "series"},
+            "emphasis": _hovered_bar(len(data.series), colors),
         }
         for s in data.series
     ]
@@ -590,7 +599,11 @@ def heat_scale(low: float, high: float, colors: ChartColors) -> tuple[float, flo
     if low < 0 < high:
         bound = max(abs(low), abs(high))
         return -bound, bound, list(colors.diverging)
-    sequential = [mix(colors.accent, colors.background, 0.88), colors.accent_light, colors.accent]
+    sequential = [
+        mix(colors.accent, colors.background, 0.88),
+        mix(colors.accent, colors.background, 0.45),
+        colors.accent,
+    ]
     return low, high if high > low else low + 1, sequential
 
 
@@ -616,7 +629,13 @@ def _heatmap(data: ChartData, style: StyleSpec, colors: ChartColors) -> dict[str
         | _axis_name(data.y_name, vertical=True)
         | {"nameLocation": "start"},
         "visualMap": color_scale(
-            low, high, scale, right=8, top="middle", formatter=axis_formatter(style.axis_format)
+            low,
+            high,
+            scale,
+            colors.emphasis,
+            right=8,
+            top="middle",
+            formatter=axis_formatter(style.axis_format),
         ),
         "series": [
             {

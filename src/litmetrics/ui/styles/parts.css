@@ -1,0 +1,74 @@
+/*
+ * Parts of ours drawn on several pages (ui/style.py, ``Part``). Rules of writing: frame.css.
+ */
+
+/* ---------- card ----------------------------------------------------------------------------*/
+[class*="st-key-lm-card--"] {
+  padding: 16px 20px;
+  background-color: var(--lm-surface);
+}
+
+/* ---------- headline: the numbers at the top of a page --------------------------------------*/
+.st-key-lm-headline [data-testid="stMetric"] {
+  background-color: var(--lm-surface);
+}
+
+/* ---------- switch: the main choice of a page -----------------------------------------------
+ * One white box with the options inside; the one picked is filled with the accent. A count after
+ * an option is written in italics (*9*): drawn upright, in the data font, amber when picked.
+ */
+[class*="st-key-lm-switch--"] [role="radiogroup"] {
+  gap: 0;
+  padding: 3px;
+  border: 1px solid var(--lm-border);
+  border-radius: 9px;
+  background-color: var(--lm-surface);
+}
+
+[class*="st-key-lm-switch--"] button[role="radio"] {
+  margin: 0;
+  padding: 4px 14px;
+  border: 0;
+  border-radius: 6px;
+  background-color: transparent;
+}
+
+[class*="st-key-lm-switch--"] button[role="radio"]:hover {
+  color: var(--lm-text);
+}
+
+[class*="st-key-lm-switch--"] [role="radiogroup"] button[role="radio"][aria-checked="true"] {
+  background-color: var(--lm-accent);
+  /* White, as Streamlit writes its primary buttons. */
+  color: white;
+}
+
+[class*="st-key-lm-switch--"] button[role="radio"] p {
+  font-size: 0.875rem;
+}
+
+[class*="st-key-lm-switch--"] button[role="radio"][aria-checked="true"] p {
+  font-weight: 600;
+}
+
+[class*="st-key-lm-switch--"] em {
+  margin-left: 4px;
+  font-family: var(--lm-font-mono);
+  font-size: 0.75rem;
+  font-style: normal;
+}
+
+[class*="st-key-lm-switch--"] [aria-checked="true"] em {
+  color: var(--lm-highlight);
+}
+
+/* ---------- measures: one group of "All measures" -------------------------------------------*/
+[class*="st-key-lm-measures--"] {
+  background-color: var(--lm-page);
+}
+
+[class*="st-key-lm-measures--"] [data-testid="stHorizontalBlock"] strong {
+  font-family: var(--lm-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}

@@ -15,27 +15,6 @@ class PageConfig:
 
 
 @dataclass(frozen=True)
-class StyleConfig:
-    """Style variants: a theme ``theme_<n>.toml`` and a stylesheet ``styles_<n>.css``.
-
-    How they work and how to add one: docs/styling.md.
-
-    Variant 0 is the default look: ``theme_0.toml`` and ``styles.css``.
-    """
-
-    # Environment variable with the number of the active variant. ``litmetrics --style <n>``
-    # sets it, and the app reads it to pick the stylesheet that goes with the theme.
-    env_var: str = "LITMETRICS_STYLE"
-    # Variant used when the variable is not set.
-    default_variant: int = 0
-    # Folder of the theme files, relative to the package (``src/litmetrics/``). Inside the
-    # package, so an installed ``litmetrics`` finds them too.
-    themes_dir: str = "ui/themes"
-    # Variants whose stylesheet stands alone, without the shared rules of ``styles_base.css``.
-    standalone_variants: tuple[int, ...] = (4,)
-
-
-@dataclass(frozen=True)
 class LoadConfig:
     """Settings of the Load page and of the dataset cache."""
 
@@ -89,8 +68,7 @@ class ComputeConfig:
 class TableConfig:
     """Size of the tables of every page."""
 
-    # Height (px) of a row. Set on the table, so it does not depend on the font size of the
-    # style variant.
+    # Height (px) of a row. Set on the table, so it does not depend on the font size of the theme.
     row_height: int = 33
 
 

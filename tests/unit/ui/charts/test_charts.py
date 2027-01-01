@@ -164,8 +164,7 @@ def test_boxplot_skips_marks_without_value_and_has_translucent_box():
     marks = [charts.Mark("Median", 3.0, "3"), charts.Mark("Mean", float("nan"), "—")]
     options = charts.boxplot_options("v", _BOX, [], (1.0, 5.0), 3.0, COLORS, marks)
     assert [d["xAxis"] for d in options["series"][0]["markLine"]["data"]] == [3.0]
-    stops = options["series"][0]["itemStyle"]["color"]["colorStops"]
-    assert stops[0]["color"].startswith("rgba(")
+    assert options["series"][0]["itemStyle"]["color"].startswith("rgba(")
     json.dumps(options)
 
 
@@ -175,7 +174,7 @@ def test_boxplot_skips_marks_without_value_and_has_translucent_box():
 def test_builders_use_the_colors_they_receive():
     """Builders take their colors from the theme, never their own.
 
-    Case: a hard-coded hex color ignores the style variant and dark mode.
+    Case: a hard-coded hex color ignores the theme and dark mode.
     Affects: ui/charts/profile.py (bar_options, heatmap_options)
     How: checks the bar color and the heatmap scale come from ``COLORS``.
     """
@@ -195,7 +194,7 @@ def test_themed_lays_the_shared_look_under_the_option():
     How: themes an option with its own color, font size and tooltip; checks the merge and
     that the input is unchanged.
     """
-    theme = charts.ChartTheme(palette=("#111111", "#222222"), font="'IBM Plex Sans', sans-serif")
+    theme = charts.ChartTheme(("#111111", "#222222"), "'Figtree', sans-serif", tooltip="#333333")
     option = {"tooltip": {"trigger": "axis"}, "textStyle": {"fontSize": 11}, "color": ["#333333"]}
     themed = charts.themed(option, theme)
     assert themed["color"] == ["#333333"]
@@ -217,7 +216,7 @@ def test_themed_does_not_add_a_tooltip():
     Affects: ui/charts/parts.py (themed)
     How: themes an option without tooltip.
     """
-    theme = charts.ChartTheme(palette=("#111111",), font="sans-serif")
+    theme = charts.ChartTheme(palette=("#111111",), font="sans-serif", tooltip="#333333")
     assert "tooltip" not in charts.themed({"series": []}, theme)
 
 

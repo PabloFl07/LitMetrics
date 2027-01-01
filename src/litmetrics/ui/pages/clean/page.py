@@ -1,7 +1,7 @@
 """Cleaning page: the entry point and the side panel.
 
 Layout: the main column (2/3) holds the tabs Steps
-(``steps_tab``) and Report (``report_tab``); the side panel (1/3, ``.st-key-clean_side``,
+(``steps_tab``) and Report (``report_tab``); the side panel (1/3, ``style.box("panel")``,
 kept in view while the page scrolls) holds, from the top, the numbers before and after (2 x 2
 and the time), the actions on the clean dataset, the ruleset (``ruleset_panel``) and the column
 rules (``column_rules``).
@@ -31,8 +31,8 @@ from litmetrics.ui.pages.clean import (
     steps_tab,
 )
 
-_STEPS_TAB = ":material/checklist: Steps"
-_REPORT_TAB = ":material/description: Report"
+_STEPS_TAB = "Steps"
+_REPORT_TAB = "Report"
 # Widths of the main column and the side panel.
 _LAYOUT = (2, 1)
 
@@ -56,7 +56,7 @@ def clean_page() -> None:
         rules_df = _rules_frame(cleaner, ruleset)
         run = cleaner.run(_with_off(ruleset), state.get_clean_domain(), state.get_clean_decisions())
     main, side = st.columns(_LAYOUT, gap="medium")
-    with side, st.container(key="clean_side"):
+    with side, style.box("panel"):
         _summary(run, dataset)
         _actions(run, dataset)
         st.divider()
@@ -70,7 +70,7 @@ def clean_page() -> None:
             key=state.widget_key("clean_tab"),
         )
         if steps.open:
-            with steps:
+            with steps, style.box("feed"):
                 steps_tab.draw(run, ruleset)
         if reports.open:
             with reports:
@@ -102,10 +102,10 @@ def _summary(run: CleanRun, dataset: LoadedDataset) -> None:
     # Short values and labels, no help icon: four metrics fit in a third of a 1280 px window.
     style.headline(
         (
-            style.Headline("Rows", f"{len(run.df):,}", "table_rows", rows_note, arrow=True),
-            style.Headline("Columns", run.df.shape[1], "view_column", dropped or None, arrow=True),
-            style.Headline("Applied", f"{applied}/{len(run.steps)}", "checklist"),
-            style.Headline("Changed", f"{run.cells_changed:,}", "edit"),
+            style.Headline("Rows", f"{len(run.df):,}", rows_note, arrow=True),
+            style.Headline("Columns", run.df.shape[1], dropped or None, arrow=True),
+            style.Headline("Applied", f"{applied}/{len(run.steps)}"),
+            style.Headline("Changed", f"{run.cells_changed:,}"),
         ),
         per_row=2,
     )

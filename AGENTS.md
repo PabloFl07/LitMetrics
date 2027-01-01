@@ -14,7 +14,6 @@ work.
 ```bash
 uv sync                                       # install (Python 3.14, deps pinned in uv.lock)
 uv run litmetrics                             # run the app (args go to streamlit run)
-uv run litmetrics --style 2                   # run it with style variant 2 (docs/styling.md)
 uv run pytest -q                              # unit + integration tests (~15 s)
 uv run pytest -m integration -q               # one level only (unit: -m "not integration")
 uv run pytest -m acceptance -q                # user journeys in a headless browser (~30 s)
@@ -101,15 +100,13 @@ src/litmetrics/
     lists.py        Row of a list the user manages (title, Active badge, caption, buttons):
                     datasets in memory and of a file (Load), saved rulesets (Cleaning)
     echarts.py      The only module importing streamlit_echarts: ``echarts.show`` draws themed charts
-    theme.py        Reads the theme (both modes): CSS variables --lm-* and chart colors
-    style.py        Injects the stylesheets; cards (``style.card``) and KPI cards (``style.headline``)
+    theme.toml      The theme: every color (both modes), font, size and radius
+    theme.py        Gives the theme to the stylesheets (CSS variables --lm-*) and to the charts
+    style.py        Injects the stylesheets and the logo. ``style.box(<part>)`` marks an element for
+                    them; cards (``style.card``) and headline numbers (``style.headline``)
     tables.py       Height of a table (``tables.fitted``) and rows prepared for it (``for_display``)
-    themes/         theme_<n>.toml: Streamlit theme of each style variant (docs/styling.md)
-    styles/         Stylesheets of the style variants (docs/styling.md):
-      styles_base.css Rules shared by style variants 0-3, loaded before the variant's own
-      styles_clean.css Rules of the Cleaning page, loaded by every variant (4 too)
-      styles_pages.css Rules of Visualization and Compare, loaded by every variant (4 too)
-      styles.css      CSS of style variant 0; styles_<n>.css of variant n
+    styles/         Stylesheets (docs/styling.md): frame (bars, page, text), widgets (Streamlit's),
+                    parts (ours, any page), and cleaning, compare, visualization (of one page)
     pages/          One module per page; a large page is a package whose __init__ exports the
                     entry point and lists its modules (profile/, clean/, compare/, visualize/)
 tests/            Levels and rules in "Tests" below
@@ -121,7 +118,7 @@ tests/            Levels and rules in "Tests" below
   acceptance/       User journeys in a real browser against ``litmetrics`` (Playwright)
 scripts/          bench_profile.py: benchmark of Load and Profile
 docs/             Reference docs: data-loading.md (Load flow), performance.md (rules R-*),
-                  styling.md (themes, variants, CSS selectors), state-and-cache.md (cache,
+                  styling.md (theme, parts, stylesheets), state-and-cache.md (cache,
                   session state, what survives a reload)
 drafts/           Design notes and plans (Spanish). Intent, not truth: the code wins
 ```
@@ -160,13 +157,12 @@ drafts/           Design notes and plans (Spanish). Intent, not truth: the code 
   plus an entry in `core/io/formats.py`. `ui/` never names a format: what is shown about how
   a file was read comes from `LoadedDataset.format` and `.details`.
 - Thresholds and limits go in `config.py`, not as literals in pages.
-- Colors, fonts and radii go in the theme file of each style variant
-  (`ui/themes/theme_<n>.toml`); `.streamlit/config.toml` only sets `theme.base`. The
-  stylesheets (`ui/styles/styles.css`, `ui/styles/styles_<n>.css`) only add what the theme
-  cannot set, use colors only through `var(--lm-*)` (from `ui/theme.py`), target our elements
-  by `key` (`.st-key-<key>`) and Streamlit ones by `data-testid` / ARIA, never by
-  `.st-emotion-cache-*` classes. Pages have no title: the top navigation names them. See
-  docs/styling.md.
+- Colors, fonts and radii go in `ui/theme.toml`; `.streamlit/config.toml` only sets `theme.base`.
+  The stylesheets (`ui/styles/`) only add what the theme cannot set and use colors only through
+  `var(--lm-*)`. They target our elements by part, drawn with `style.box("<part>")` and declared in
+  `style.Part`, never by the key of a widget; and Streamlit's by `data-testid` / ARIA, never by
+  `.st-emotion-cache-*` classes. Restart the app after editing them. Pages have no title: the top
+  navigation names them. See docs/styling.md.
 - Charts are drawn with `echarts.show(option, key=..., height=...)`; builders take their colors
   as `theme.chart_colors()`, never hex literals.
 - Charts use [streamlit-echarts](https://github.com/andfanilo/streamlit-echarts) 0.7: any

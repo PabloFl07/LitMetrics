@@ -20,10 +20,10 @@ import streamlit as st
 
 from litmetrics.core.clean.ruleset import EMPTY, Ruleset, RulesetError
 from litmetrics.core.clean.steps import Step, steps_by_rule
-from litmetrics.ui import lists, phrasing, state, text
+from litmetrics.ui import lists, phrasing, state, style, text
 from litmetrics.ui.pages.clean import rule_cards, rules_editor, ruleset_files, ruleset_source
 
-# The ruleset box of the side panel (an expander): header and CSS class.
+# The ruleset box of the side panel (an expander): its key.
 _BOX = "clean_ruleset_box"
 # How each kind of message is shown.
 _SHOW = {"error": st.error, "warning": st.warning, "info": st.info, "success": st.success}
@@ -55,8 +55,10 @@ def _box(draft: Ruleset, chosen: str, edited: bool) -> bool:
     badge = " :orange-badge[:material/edit: Edited]" if edited else ""
     # A new header (another ruleset, "Edited") is a new expander for Streamlit, closed by
     # default: it opens as the user left it (``_box_toggled``).
-    with st.expander(f"**{text.md(title)}**{badge}", state.clean_box_open(),
-                     icon=":material/rule:", key=_BOX, on_change=_box_toggled):  # fmt: skip
+    with style.box("ruleset"), st.expander(
+        f"**{text.md(title)}**{badge}", state.clean_box_open(), icon=":material/rule:",
+        key=_BOX, on_change=_box_toggled,
+    ):  # fmt: skip
         for i, row in enumerate(rows):
             _row(i, row, row.id == chosen)
         state.kept_widget(
@@ -82,7 +84,7 @@ def _rules(draft: Ruleset, steps: tuple[Step, ...]) -> None:
                          rules_editor.open_editor, (draft,)):  # fmt: skip
         rules_editor.editor(draft)
     if not draft.rules:
-        rule_cards.empty_state("clean_rules_empty", "None yet: every finding takes its default.")
+        rule_cards.empty_state("general", "None yet: every finding takes its default.")
     off = state.get_clean_rules_off()
     for i, (rule, decided) in enumerate(steps_by_rule(draft, steps)):
         # The sentence, with the rule as written in the editor in its tooltip.

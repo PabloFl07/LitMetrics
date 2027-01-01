@@ -9,7 +9,7 @@ from litmetrics.config import ProfileConfig
 from litmetrics.core import columns as cols
 from litmetrics.core import quality
 from litmetrics.core.schema import SemanticType
-from litmetrics.ui import cache, charts, echarts, state, text, theme
+from litmetrics.ui import cache, charts, echarts, state, style, text, theme
 from litmetrics.ui.pages.profile import shared
 from litmetrics.ui.pages.profile.measure_tables import (
     BLANK_HELP,
@@ -39,8 +39,7 @@ def inspector(active: shared.Active, name: str) -> None:
     df = dataset.df
     kind = active.view.schema.type_of(name)
     base = cache.base_profile(dataset_id, df).by_column.loc[name]
-    # Keyed: styles.css gives the inspector a shadow.
-    with st.container(border=True, key="inspector"):
+    with style.card("inspector"):
         st.subheader(text.md(name), anchor=False)
         st.caption(
             f"{kind.value} · pandas type `{df[name].dtype}` · {base['missing_pct']:.1f}% missing"
@@ -112,8 +111,7 @@ def _all_measures(stats: pd.Series) -> None:
     # One card per group, side by side; they wrap to new rows on narrow screens.
     with st.expander("All measures"), st.container(horizontal=True, gap="small"):
         for group, keys in GROUPS.items():
-            card_key = "measure_card_" + group.lower().replace(" ", "_")
-            with st.container(border=True, width="stretch", gap=None, key=card_key):
+            with style.box("measures", group, border=True, width="stretch", gap=None):
                 st.markdown(f"**{group}**")
                 for key in keys:
                     # Label on the left, value on the right. The value never moves to a line

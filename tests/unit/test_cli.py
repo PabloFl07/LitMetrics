@@ -8,89 +8,42 @@ starts in.
 import tomllib
 from pathlib import Path
 
-import pytest
-
-from litmetrics import _pop_style, streamlit_args
-from litmetrics.config import LoadConfig, StyleConfig
+from litmetrics import streamlit_args
+from litmetrics.config import LoadConfig
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def _theme(args: list[str]) -> Path:
-    """The theme file passed in ``--theme.base``."""
+def _config() -> dict:
+    return tomllib.loads((ROOT / ".streamlit" / "config.toml").read_text(encoding="utf-8"))
+
+
+def test_theme_is_passed_as_an_absolute_path_inside_the_package():
+    """The theme is an existing file of the package, and the user's arguments are kept.
+
+    Case: the app started outside the project root, or installed, finds no theme and every chart
+    fails; or an argument of the user is lost.
+    Affects: litmetrics/__init__.py (streamlit_args, THEME), ui/theme.toml
+    How: builds the arguments with a port and checks the path and the end of the list.
+    """
+    args = streamlit_args(["--server.port", "1"])
     (base,) = [a.removeprefix("--theme.base=") for a in args if a.startswith("--theme.base=")]
-    return Path(base)
-
-
-@pytest.mark.parametrize(
-    ("argv", "value", "rest"),
-    [
-        (["--style", "2", "--server.port", "1"], "2", ["--server.port", "1"]),
-        (["--style=3"], "3", []),
-        (["--style"], "", []),
-        (["--server.port", "1"], None, ["--server.port", "1"]),
-    ],
-    ids=["separate", "equals", "no-value", "absent"],
-)
-def test_pop_style(argv, value, rest):
-    """``--style`` is taken out in both spellings; the rest is passed on in order.
-
-    Case: ``--style=3`` is passed to Streamlit (which rejects it), or the next option is eaten.
-    Affects: litmetrics/__init__.py (_pop_style)
-    How: pops the option from each spelling and from arguments without it.
-    """
-    assert _pop_style(argv) == (value, rest)
-
-
-def test_theme_is_always_absolute_even_without_style():
-    """Without ``--style``, the default variant is passed as an absolute existing path.
-
-    Case: the app started outside the project root finds no theme and every chart fails.
-    Affects: litmetrics/__init__.py (streamlit_args), config.py (StyleConfig)
-    How: builds the arguments without style and checks the theme path, the environment
-    variable for the app process, and that other arguments are kept at the end.
-    """
-    environ: dict[str, str] = {}
-    args = streamlit_args(["--server.port", "1"], environ)
-    theme = _theme(args)
-    assert theme.is_absolute() and theme.is_file()
-    assert theme.name == f"theme_{StyleConfig.default_variant}.toml"
-    assert environ[StyleConfig.env_var] == str(StyleConfig.default_variant)
+    assert Path(base).is_file()
+    assert Path(base).is_relative_to(ROOT / "src" / "litmetrics")
     assert args[-2:] == ["--server.port", "1"]
 
 
-def test_style_option_wins_over_the_environment():
-    """``--style`` wins over ``LITMETRICS_STYLE``, and the environment is updated to match.
+def test_config_toml_only_points_at_the_same_theme():
+    """``.streamlit/config.toml`` sets only ``theme.base``, to the theme of the command.
 
-    Case: the theme and the stylesheet come from different variants.
-    Affects: litmetrics/__init__.py (streamlit_args)
-    How: passes ``--style 2`` with the variable set to 1.
+    Case: a color left in config.toml overrides the theme, or a plain ``streamlit run`` looks
+    different from ``litmetrics``.
+    Affects: .streamlit/config.toml, litmetrics/__init__.py (THEME)
+    How: reads the theme section of config.toml and compares the file it names.
     """
-    environ = {StyleConfig.env_var: "1"}
-    assert _theme(streamlit_args(["--style", "2"], environ)).name == "theme_2.toml"
-    assert environ[StyleConfig.env_var] == "2"
-
-
-def test_environment_picks_the_variant():
-    """Without ``--style``, ``LITMETRICS_STYLE`` picks the variant.
-
-    Case: the variable is ignored and the default is always used.
-    Affects: litmetrics/__init__.py (streamlit_args)
-    How: sets the variable to 3 and checks the theme.
-    """
-    assert _theme(streamlit_args([], {StyleConfig.env_var: "3"})).name == "theme_3.toml"
-
-
-@pytest.mark.parametrize("argv", [["--style", "99"], ["--style", "x"], ["--style"]])
-def test_unknown_style_exits(argv):
-    """An unknown, non-numeric or missing variant stops the command with a message.
-
-    Case: Streamlit starts without a theme and fails later with an unclear error.
-    Affects: litmetrics/__init__.py (streamlit_args)
-    How: passes each bad value and expects ``SystemExit``.
-    """
-    with pytest.raises(SystemExit):
-        streamlit_args(argv, {})
+    theme = _config()["theme"]
+    assert set(theme) == {"base"}
+    assert f"--theme.base={ROOT / theme['base']}" in streamlit_args([])
 
 
 def test_upload_limit_is_passed_on():
@@ -100,7 +53,7 @@ def test_upload_limit_is_passed_on():
     Affects: litmetrics/__init__.py (streamlit_args), config.py (LoadConfig.max_upload_mb)
     How: builds the arguments and looks for the option.
     """
-    assert f"--server.maxUploadSize={LoadConfig.max_upload_mb}" in streamlit_args([], {})
+    assert f"--server.maxUploadSize={LoadConfig.max_upload_mb}" in streamlit_args([])
 
 
 def test_upload_limit_given_by_the_user_wins():
@@ -110,7 +63,7 @@ def test_upload_limit_given_by_the_user_wins():
     Affects: litmetrics/__init__.py (streamlit_args)
     How: passes a limit of 50 and checks it is the only one.
     """
-    args = streamlit_args(["--server.maxUploadSize=50"], {})
+    args = streamlit_args(["--server.maxUploadSize=50"])
     assert [a for a in args if a.startswith("--server.maxUploadSize")] == [
         "--server.maxUploadSize=50"
     ]
@@ -123,15 +76,4 @@ def test_config_toml_has_the_same_upload_limit():
     Affects: .streamlit/config.toml, config.py (LoadConfig.max_upload_mb)
     How: reads the limit from config.toml and compares.
     """
-    config = tomllib.loads((ROOT / ".streamlit" / "config.toml").read_text(encoding="utf-8"))
-    assert config["server"]["maxUploadSize"] == LoadConfig.max_upload_mb
-
-
-def test_themes_are_inside_the_package():
-    """Theme files ship inside the package.
-
-    Case: themes live at the repository root, so an installed ``litmetrics`` has none.
-    Affects: litmetrics/__init__.py (_PACKAGE), ui/themes/
-    How: checks the theme passed is under ``src/litmetrics``.
-    """
-    assert _theme(streamlit_args([], {})).is_relative_to(ROOT / "src" / "litmetrics")
+    assert _config()["server"]["maxUploadSize"] == LoadConfig.max_upload_mb

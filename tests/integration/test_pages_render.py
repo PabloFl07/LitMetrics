@@ -24,10 +24,10 @@ PAGES = [
     ("compare", "compare_page"),
 ]
 PROFILE_TABS = [
-    ":material/warning: Issues",
-    ":material/view_column: Columns",
-    ":material/block: Missing values",
-    ":material/link: Correlation",
+    "Issues",
+    "Columns",
+    "Missing values",
+    "Correlation",
 ]
 COLUMN_VIEWS = ["Overview", "Numeric", "Categorical", "Dates", "Text & ids"]
 # One column of each semantic type and hard case of ``samples.every_type_frame``.

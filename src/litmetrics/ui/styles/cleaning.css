@@ -1,0 +1,165 @@
+/*
+ * Cleaning page. Rules of writing: frame.css.
+ *
+ * ``> div``, ``summary > span`` and ``div:has(> input)`` reach pieces of Streamlit's widgets that
+ * have no name of their own: look at this page after upgrading Streamlit.
+ */
+
+/* ---------- panel: the side panel -----------------------------------------------------------
+ * Stays in view while the steps scroll: its column stretches to the height of the row, and the
+ * wrapper Streamlit puts around the box sticks under the top bar, with a scroll of its own when
+ * it is taller than the window.
+ */
+[data-testid="stColumn"]:has(.st-key-lm-panel) {
+  align-self: stretch;
+}
+
+[data-testid="stColumn"]:has(.st-key-lm-panel) > [data-testid="stVerticalBlock"] {
+  height: 100%;
+}
+
+[data-testid="stLayoutWrapper"]:has(> .st-key-lm-panel) {
+  position: sticky;
+  top: calc(var(--lm-bar) + 4px);
+  /* Down to the bottom of the window, less the bottom padding of the page: there the column ends
+   * above that padding, and the panel must still start under the bar. */
+  max-height: calc(100vh - var(--lm-bar) - 32px);
+  overflow-y: auto;
+  /* Room for an overlay scrollbar (Firefox on Linux, macOS), which would cover the controls
+   * aligned to the right edge. */
+  padding-right: 12px;
+  scrollbar-width: thin;
+}
+
+/* Its numbers, compact: the change beside the value, not on a row of its own. */
+.st-key-lm-panel [data-testid="stMetric"] {
+  padding: 0;
+}
+
+.st-key-lm-panel [data-testid="stMetric"] > div {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 8px;
+  padding: 8px 12px;
+}
+
+.st-key-lm-panel [data-testid="stMetricLabel"] {
+  grid-column: 1 / -1;
+}
+
+.st-key-lm-panel [data-testid="stMetricValue"] {
+  padding-bottom: 0;
+  font-size: 1.25rem;
+}
+
+.st-key-lm-panel [data-testid="stMetric"] > div > div:has([data-testid="stMetricDelta"]) {
+  padding-bottom: 0;
+}
+
+/* ---------- Headers with tags: the ruleset box and the steps of the feed --------------------
+ * The label of an expander is one paragraph. As a flex row, its title (bold, or the emphasis
+ * around the sentence of a rule) takes the free space and its tags line up on the right.
+ */
+:is(.st-key-lm-ruleset, .st-key-lm-feed) summary :is(span, div):has(> div > p, > div > div > p),
+:is(.st-key-lm-ruleset, .st-key-lm-feed) summary [data-testid="stMarkdownContainer"] {
+  flex: 1;
+}
+
+:is(.st-key-lm-ruleset, .st-key-lm-feed) summary p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+:is(.st-key-lm-ruleset, .st-key-lm-feed) summary p > :is(strong, em) {
+  margin-right: auto;
+}
+
+/* What a step touches ("· 24 cells"), at the end of its title. */
+.st-key-lm-feed summary .stMarkdownColoredText {
+  font-weight: 400;
+}
+
+/* Names of columns inside a title or a sentence: as written, in the data font. */
+.st-key-lm-feed summary :is(strong, em) .stMarkdownBadge,
+[class*="st-key-lm-rule--"] .stMarkdownBadge {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background-color: var(--lm-well);
+  font-family: var(--lm-font-mono);
+  font-size: 0.78125rem !important; /* as in widgets.css, over the style attribute */
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* ---------- Sentences of rules: on their card, and as the title of a step -------------------
+ * Its verb and values (bold in the Markdown) stand out from the words around them.
+ */
+[class*="st-key-lm-rule--"] [data-testid="stMarkdownContainer"] p,
+.st-key-lm-feed summary em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--lm-text-muted);
+}
+
+[class*="st-key-lm-rule--"] [data-testid="stMarkdownContainer"] strong,
+.st-key-lm-feed summary em strong {
+  font-weight: 500;
+  color: var(--lm-text);
+}
+
+/* ---------- feed: the action of a step ------------------------------------------------------
+ * Compact, so it sits beside Reset inside the expander.
+ */
+.st-key-lm-feed [data-testid="stSelectbox"] div:has(> input) {
+  height: 32px;
+  min-height: 32px;
+}
+
+.st-key-lm-feed [data-testid="stSelectbox"] :is(input, div:has(> input) > button) {
+  height: 30px;
+  padding-block: 0;
+}
+
+/* ---------- rule (idle, off): cards of the side panel -----------------------------------
+ * A dot says whether the rule is active: green, amber when it matches nothing, gray when it is
+ * turned off. Screen readers read the text after "/".
+ */
+[class*="st-key-lm-rule--"] {
+  position: relative;
+  padding: 8px 32px 8px 12px;
+  background-color: var(--lm-surface);
+}
+
+[class*="st-key-lm-rule--"]::after {
+  content: "" / "Active";
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  background: var(--lm-success);
+}
+
+[class*="st-key-lm-rule--idle--"]::after {
+  content: "" / "Active, no match";
+  background: var(--lm-warning);
+}
+
+[class*="st-key-lm-rule--off--"]::after {
+  content: "" / "Turned off";
+  background: var(--lm-border-strong);
+}
+
+/* ---------- rules-empty: no rules yet -------------------------------------------------------*/
+[class*="st-key-lm-rules-empty--"] {
+  padding: 8px 12px;
+  border-style: dashed;
+  border-color: var(--lm-border-strong);
+}

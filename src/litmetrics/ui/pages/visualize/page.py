@@ -10,7 +10,7 @@ import streamlit as st
 
 from litmetrics.config import VisualizeConfig
 from litmetrics.core import visualize as viz
-from litmetrics.ui import cache, echarts, opened, skip, state, text, theme
+from litmetrics.ui import cache, echarts, opened, skip, state, style, text, theme
 from litmetrics.ui.charts import builder
 from litmetrics.ui.pages.visualize import (
     configuration,
@@ -21,13 +21,13 @@ from litmetrics.ui.pages.visualize import (
 )
 
 _KIND_LABELS = {
-    viz.ChartKind.BAR: ":material/bar_chart: Bar",
-    viz.ChartKind.LINE: ":material/show_chart: Line",
-    viz.ChartKind.HISTOGRAM: ":material/equalizer: Histogram",
-    viz.ChartKind.SCATTER: ":material/scatter_plot: Scatter",
-    viz.ChartKind.BOXPLOT: ":material/candlestick_chart: Boxplot",
-    viz.ChartKind.PIE: ":material/donut_large: Pie",
-    viz.ChartKind.HEATMAP: ":material/grid_on: Heatmap",
+    viz.ChartKind.BAR: "Bar",
+    viz.ChartKind.LINE: "Line",
+    viz.ChartKind.HISTOGRAM: "Histogram",
+    viz.ChartKind.SCATTER: "Scatter",
+    viz.ChartKind.BOXPLOT: "Boxplot",
+    viz.ChartKind.PIE: "Pie",
+    viz.ChartKind.HEATMAP: "Heatmap",
 }
 
 
@@ -56,15 +56,15 @@ def _workspace() -> None:
         what = "the columns not skipped have no" if skipped else "the dataset has no"
         st.warning(f"Nothing to draw: {what} numbers, dates or categories.")
         return
-    kind = _kind_picker(kinds)
-    editor, canvas = st.columns([1, 2.7], gap="medium")
-    with editor:
-        # Filled once the spec and the style are known, but drawn above the tabs.
-        actions = st.container(horizontal=True, vertical_alignment="center")
-        notices = st.container()
-        data_tab, filter_tab, style_tab = st.tabs(
-            [":material/dataset: Data", ":material/filter_alt: Filters", ":material/palette: Style"]
-        )
+    with st.container(horizontal=True, horizontal_alignment="distribute"):
+        with style.box("switch", "kind", width="content"):
+            kind = _kind_picker(kinds)
+        # Filled once the spec and the style are known.
+        actions = st.container(horizontal=True, width="content")
+    notices = st.container()
+    editor, canvas = st.columns([1, 2.7], gap="small")
+    with editor, style.card("editor"):
+        data_tab, filter_tab, style_tab = st.tabs(["Data", "Filters", "Style"])
         with data_tab:
             spec = data_controls.draw(kind, hints, skipped)
         with filter_tab:
@@ -82,7 +82,7 @@ def _workspace() -> None:
 def _kind_picker(kinds: tuple[viz.ChartKind, ...]) -> viz.ChartKind:
     """Chart kinds the dataset has columns for."""
     kind = state.kept_widget(
-        st.pills,
+        st.segmented_control,
         "Chart",
         kinds,
         format_func=_KIND_LABELS.__getitem__,
@@ -118,9 +118,10 @@ def _chart(
     option = builder.build_option(data, chart_style, theme.chart_colors())
     option_ms = (time.perf_counter() - start) * 1000
     # One key for every chart (R-V5): changing parameters updates it instead of remounting it.
-    echarts.show(option, key="viz_chart", height=f"{chart_style.height}px")
-    if data.notes:
-        st.caption(" ".join(f":material/info: {text.md(n)}" for n in data.notes))
+    with style.card("chart"):
+        echarts.show(option, key="viz_chart", height=f"{chart_style.height}px")
+        if data.notes:
+            st.caption(" ".join(f":material/info: {text.md(n)}" for n in data.notes))
     # The expander reports whether it is open (``on_change="rerun"``) and only builds its
     # content then. Collapsed, Streamlit still sends and renders what is inside: a 10,000 point
     # scatter was a 390 KB CSV and its table on every click of any control.

@@ -1,0 +1,132 @@
+/*
+ * Streamlit's widgets, on every page. Rules of writing: frame.css.
+ */
+
+/* ---------- Labels -------------------------------------------------------------------------*/
+label[data-testid="stWidgetLabel"] p {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+/* ---------- Tabs ----------------------------------------------------------------------------
+ * The bar under the active tab is amber. Streamlit draws it with primaryColor and gives it no
+ * test id, only the class of its library (react-aria).
+ */
+div[data-testid="stTabs"] [role="tablist"] {
+  gap: 24px;
+}
+
+div[data-testid="stTab"] p {
+  font-weight: 500;
+  color: var(--lm-text-muted);
+}
+
+div[data-testid="stTab"]:is(:hover, [aria-selected="true"]) p {
+  color: var(--lm-text);
+}
+
+div[data-testid="stTab"][aria-selected="true"] p {
+  font-weight: 600;
+}
+
+div[data-testid="stTab"][aria-selected="true"] .react-aria-SelectionIndicator {
+  height: 3px;
+  background-color: var(--lm-highlight);
+}
+
+/* ---------- Buttons -------------------------------------------------------------------------*/
+button:is([data-testid^="stBaseButton-"], [data-testid="stPopoverButton"]) p {
+  font-weight: 600;
+}
+
+button[data-testid="stBaseButton-tertiary"]:not(:disabled, :hover) {
+  color: var(--lm-text-muted);
+}
+
+button[data-testid="stBaseButton-primary"]:disabled {
+  border-color: var(--lm-border);
+  background-color: var(--lm-well);
+}
+
+/* ---------- Pills and segmented controls ----------------------------------------------------
+ * Pills filter: the ones on are outlined in the accent. A segmented control picks one option of
+ * a few. The main choice of a page is a "switch" (parts.css).
+ */
+button:is([data-variant="pills"], [data-variant="segmented_control"]) p {
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+button:is([data-variant="pills"], [data-variant="segmented_control"]) {
+  color: var(--lm-text-muted);
+}
+
+[data-testid="stButtonGroup"] button[data-variant="pills"]:is([aria-pressed="true"], [aria-checked="true"]) {
+  border-color: var(--lm-accent-text);
+  background-color: var(--lm-surface);
+  color: var(--lm-accent-text);
+}
+
+[data-testid="stButtonGroup"] button[data-variant="segmented_control"]:is([aria-pressed="true"], [aria-checked="true"]) {
+  background-color: var(--lm-accent-soft);
+  color: var(--lm-accent-text);
+}
+
+/* ---------- Badges --------------------------------------------------------------------------
+ * Small capitals on the soft color of the theme. Names of columns are badges too, inside titles
+ * and sentences: those keep their case (cleaning.css).
+ */
+[data-testid="stMarkdownContainer"] span.stMarkdownBadge {
+  padding: 2px 8px;
+  border-radius: 6px;
+  /* Streamlit writes the size in the style attribute: nothing else wins over it. */
+  font-size: 0.6875rem !important;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+/* ---------- Numbers -------------------------------------------------------------------------*/
+[data-testid="stMetricValue"],
+[data-testid="stSliderThumbValue"],
+[data-testid="stSliderTickBar"],
+[data-testid="stNumberInputField"] {
+  font-family: var(--lm-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Streamlit writes it in primaryColor, too dark to read in dark mode. */
+[data-testid="stSliderThumbValue"] {
+  color: var(--lm-accent-text);
+}
+
+div[data-testid="stMetricValue"] {
+  letter-spacing: -0.02em;
+}
+
+label[data-testid="stMetricLabel"] p {
+  font-size: 0.78125rem;
+  color: var(--lm-text-muted);
+}
+
+/* ---------- Expanders, tables and files -----------------------------------------------------*/
+div[data-testid="stExpander"] details {
+  background-color: var(--lm-surface);
+}
+
+div[data-testid="stExpander"] summary p {
+  font-weight: 600;
+}
+
+div[data-testid="stDataFrame"] {
+  border-radius: 10px;
+}
+
+section[data-testid="stFileUploaderDropzone"] {
+  border: 1px dashed var(--lm-border-strong);
+}
+
+section[data-testid="stFileUploaderDropzone"]:hover {
+  border-color: var(--lm-accent-text);
+  background-color: var(--lm-accent-soft);
+}

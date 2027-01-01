@@ -22,8 +22,8 @@ from litmetrics.ui.charts.parts import (
 
 # Line type of the marks, by name; others are solid.
 _MARK_LINES = {"Median": "solid", "Mean": "dashed"}
-# Opacity of the box fill of the boxplot, over the page background.
-_BOX_FILL_OPACITY = 0.35
+# Opacity of the box fill of the boxplot, over the card.
+_BOX_FILL_OPACITY = 0.2
 
 
 @dataclass(frozen=True)
@@ -68,7 +68,9 @@ def heatmap_options(matrix: pd.DataFrame, colors: ChartColors) -> dict[str, Any]
             "axisLabel": {"interval": 0},
             "splitArea": {"show": True},
         },
-        "visualMap": color_scale(-1, 1, list(colors.diverging), right=0, top="center"),
+        "visualMap": color_scale(
+            -1, 1, list(colors.diverging), colors.emphasis, right=0, top="center"
+        ),
         "series": [
             {
                 "type": "heatmap",
@@ -118,7 +120,14 @@ def bar_options(
             },
         },
         "yAxis": axis("value", "{value}" + unit),
-        "series": [{"type": "bar", "data": values, "itemStyle": {"color": colors.accent}}],
+        "series": [
+            {
+                "type": "bar",
+                "data": values,
+                "itemStyle": {"color": colors.accent, "borderRadius": [3, 3, 0, 0]},
+                "emphasis": {"itemStyle": {"color": colors.highlight}},
+            }
+        ],
     }
 
 
@@ -145,8 +154,8 @@ def histogram_options(
         "data": counts,
         "barCategoryGap": "6%",
         "itemStyle": {
-            "color": _vertical_gradient(colors.accent_light, colors.accent),
-            "borderRadius": [4, 4, 0, 0],
+            "color": colors.accent,
+            "borderRadius": [3, 3, 0, 0],
         },
         "emphasis": {"itemStyle": {"color": colors.highlight}},
         **ENTRY,
@@ -177,7 +186,8 @@ def hbar_options(labels: list[str], counts: list[int], colors: ChartColors) -> d
                 "name": "Rows",
                 "type": "bar",
                 "data": counts[::-1],
-                "itemStyle": {"color": colors.accent, "borderRadius": [0, 4, 4, 0]},
+                "itemStyle": {"color": colors.accent, "borderRadius": [0, 3, 3, 0]},
+                "emphasis": {"itemStyle": {"color": colors.highlight}},
                 "label": {
                     "show": True,
                     "position": "right",
@@ -223,9 +233,7 @@ def boxplot_options(
         "data": [list(box)],
         "boxWidth": [50, 90],
         "itemStyle": {
-            "color": _vertical_gradient(
-                colors.accent_light, colors.accent, opacity=_BOX_FILL_OPACITY
-            ),
+            "color": with_alpha(colors.accent, _BOX_FILL_OPACITY),
             "borderColor": colors.accent,
             "borderWidth": 2,
         },
@@ -275,9 +283,11 @@ def _mark_lines(positions: list[Any], marks: list[Mark], colors: ChartColors) ->
                 "lineStyle": {"color": color, "width": 2, "type": line},
                 "label": {
                     "formatter": f"{mark.name} {mark.text}",
-                    "color": color,
+                    # Not the color of the line: amber on white cannot be read.
+                    "color": colors.emphasis,
                     "fontWeight": "bold",
                     "distance": [0, 4 + 16 * i],
+                    **NO_OUTLINE,
                 },
             }
             for i, (position, mark) in enumerate(zip(positions, marks, strict=True))
@@ -290,18 +300,3 @@ def _mark_style(name: str, colors: ChartColors) -> tuple[str, str]:
     """Color and line type of the mark called ``name``."""
     color = {"Median": colors.median, "Mean": colors.mean}.get(name, colors.highlight)
     return color, _MARK_LINES.get(name, "solid")
-
-
-def _vertical_gradient(top: str, bottom: str, opacity: float = 1.0) -> dict[str, Any]:
-    """ECharts linear gradient from ``top`` to ``bottom``, as plain JSON (no JavaScript)."""
-    return {
-        "type": "linear",
-        "x": 0,
-        "y": 0,
-        "x2": 0,
-        "y2": 1,
-        "colorStops": [
-            {"offset": 0, "color": with_alpha(top, opacity)},
-            {"offset": 1, "color": with_alpha(bottom, opacity)},
-        ],
-    }

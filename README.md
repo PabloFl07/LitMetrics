@@ -130,8 +130,7 @@ header, dates and numbers stored as text, and datasets with millions of rows.
 
 ### Look
 
-- **Five style variants**, each a Streamlit theme plus a stylesheet, in light and dark mode.
-  Charts follow the theme. Variants 0 to 3 meet WCAG AA contrast in both modes.
+- Light and dark mode, both with WCAG AA contrast. Charts follow the theme.
 
 ### Built for large datasets
 
@@ -159,13 +158,6 @@ The app opens at <http://localhost:8501>. Arguments after `litmetrics` are passe
 uv run litmetrics --server.port 8502
 ```
 
-Pick a style variant (0 to 4, default 0) with `--style`, or with the `LITMETRICS_STYLE`
-environment variable:
-
-```bash
-uv run litmetrics --style 2
-```
-
 ## Project structure
 
 ```
@@ -191,8 +183,9 @@ src/litmetrics/
     ├── cache.py        Cache wrappers
     ├── charts/         ECharts option builders
     ├── echarts.py      Draws charts with the theme of the page
-    ├── theme.py        Colors and fonts read from the theme
-    ├── style.py        Stylesheets, cards and headline numbers
+    ├── theme.toml      Colors, fonts, sizes and radii
+    ├── theme.py        Gives the theme to the stylesheets and the charts
+    ├── style.py        Loads the stylesheets; cards and headline numbers
     ├── tables.py       Height and rows of the tables
     ├── reading.py      Reads a dataset into the session
     ├── text.py         Text for the user: escaped names, numbers, sizes
@@ -201,8 +194,7 @@ src/litmetrics/
     ├── file_name.py    "File name" field of every download
     ├── lists.py        Rows of the lists of datasets and rulesets
     ├── sidebar.py      Dataset and table switcher, shown on every page
-    ├── themes/         Streamlit theme of each style variant
-    ├── styles/         Stylesheet of each style variant
+    ├── styles/         Stylesheets
     └── pages/          One module (or package) per page
 tests/
 ├── fixtures/           Test subjects: sample data, file builders, AppTest scripts
@@ -239,7 +231,7 @@ uv run python scripts/bench_profile.py   # time Load + Profile on 3 M rows
 
 - [`docs/data-loading.md`](docs/data-loading.md): how a file becomes the active dataset.
 - [`docs/performance.md`](docs/performance.md): rules that keep the app fast on large data.
-- [`docs/styling.md`](docs/styling.md): themes, style variants, CSS variables and selectors.
+- [`docs/styling.md`](docs/styling.md): the theme, the stylesheets and what links them to the pages.
 - [`docs/state-and-cache.md`](docs/state-and-cache.md): cache, session state and what survives
   a reload.
 - [`CHANGELOG.md`](CHANGELOG.md): what changed in each version.

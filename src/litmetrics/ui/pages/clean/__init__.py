@@ -3,7 +3,7 @@ rules that decided it as a ruleset, and use the result.
 
 Two columns. The main one (2/3) holds the tabs Steps (every finding by stage, who decided it
 and a selector to decide it yourself) and Report (this run's report and the history of saved
-reports). The side panel (1/3) stays in view while the steps scroll (``.st-key-clean_side``
+reports). The side panel (1/3) stays in view while the steps scroll (``style.box("panel")``
 in the stylesheets): before and after numbers, the actions on the clean dataset, the ruleset
 and the column rules.
 

@@ -27,10 +27,7 @@ def draw(rules_df: pd.DataFrame, steps: tuple[Step, ...]) -> None:
     ):
         column_rules_editor.editor(rules_df, steps)
     if not checks:
-        rule_cards.empty_state(
-            "clean_column_rules_empty",
-            "None yet: add what you know about this data.",
-        )
+        rule_cards.empty_state("column", "None yet: add what you know about this data.")
     off = state.get_clean_checks_off()
     # A rule that could not be checked has a step, but matched nothing.
     matched = {

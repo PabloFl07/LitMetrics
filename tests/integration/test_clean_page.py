@@ -125,7 +125,7 @@ def test_exporting_the_clean_dataset_keeps_the_original_active():
 
 
 # The Report tab, opened through its key.
-REPORT_TAB = ":material/description: Report"
+REPORT_TAB = "Report"
 
 
 def test_using_the_clean_dataset_saves_its_report_and_it_can_be_deleted():
@@ -172,7 +172,7 @@ def _cards(at: AppTest, mark: str) -> int:
         inner = [i for child in getattr(block, "children", {}).values() for i in ids(child)]
         return [own, *inner]
 
-    card = re.compile(rf"-clean_(general|column)_rule_{mark}_\d+$")
+    card = re.compile(rf"-lm-rule--{mark}--(general|column)-\d+$")
     return sum(bool(card.search(i)) for i in ids(at.main))
 
 
@@ -342,7 +342,7 @@ def test_a_general_rule_can_be_turned_off_without_editing_the_ruleset():
     at.session_state[tab] = REPORT_TAB
     at.run()
     assert not any(c.key == switch for c in at.checkbox)
-    at.session_state[tab] = ":material/checklist: Steps"
+    at.session_state[tab] = "Steps"
     at.run()
     assert at.checkbox(key=switch).value is False and "Not applied" in entry(at)
 

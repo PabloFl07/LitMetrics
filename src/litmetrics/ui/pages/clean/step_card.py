@@ -38,7 +38,7 @@ _CONFIRMED = "You chose this too. Your choice stays if the rule no longer decide
 # Badge of a finding whose result earlier applied steps changed (``Step.after``). Not
 # "primary": too dark to read on a dark background.
 _AFFECTED_COLOR = "blue"
-# Width (px) of the action selector of a step, compact (styles: ``clean_action_``): fits
+# Width (px) of the action selector of a step, compact (``styles/cleaning.css``): fits
 # "Fill with the median (12,345.5)", and leaves room at its right for Reset.
 _ACTION_WIDTH = 200
 # Widths inside the expander of a rule: its text, and "Active" in the top right corner.

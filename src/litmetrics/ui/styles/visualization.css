@@ -1,0 +1,11 @@
+/*
+ * Visualization page. Rules of writing: frame.css.
+ */
+
+/* ---------- range-ends: "From" and "To" of a range filter ------------------------------------
+ * They are typed: +/- would step by 0.001 over a range of thousands, and without them both
+ * inputs fit side by side in the narrow editor.
+ */
+[class*="st-key-lm-range-ends--"] :is([data-testid="stNumberInputStepUp"], [data-testid="stNumberInputStepDown"]) {
+  display: none;
+}

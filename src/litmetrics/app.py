@@ -15,22 +15,17 @@ from litmetrics.ui.pages.visualize import visualize_page
 def build_pages() -> tuple[st.Page, ...]:
     """Pages shown in the top navigation, in order. ``url_path`` is the URL of each page."""
     return (
-        st.Page(home_page, title="Home", icon=":material/home:", default=True, url_path="home"),
-        st.Page(load_page, title="Load", icon=":material/upload_file:", url_path="load"),
+        st.Page(home_page, title="Home", default=True, url_path="home"),
+        st.Page(load_page, title="Load", url_path="load"),
         # Titles changed (Profile -> Profiling, Clean -> Cleaning); URLs kept for saved links.
-        st.Page(profile_page, title="Profiling", icon=":material/query_stats:", url_path="profile"),
-        st.Page(
-            clean_page, title="Cleaning", icon=":material/cleaning_services:", url_path="clean"
-        ),
+        st.Page(profile_page, title="Profiling", url_path="profile"),
+        st.Page(clean_page, title="Cleaning", url_path="clean"),
         st.Page(
             visualize_page,
             title="Visualization",
-            icon=":material/bar_chart:",
             url_path="visualize",
         ),
-        st.Page(
-            compare_page, title="Compare", icon=":material/compare_arrows:", url_path="compare"
-        ),
+        st.Page(compare_page, title="Compare", url_path="compare"),
     )
 
 

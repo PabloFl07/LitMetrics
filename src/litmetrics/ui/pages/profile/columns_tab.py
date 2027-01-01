@@ -8,18 +8,18 @@ from litmetrics.config import ComputeConfig, ProfileConfig
 from litmetrics.core import columns as cols
 from litmetrics.core import quality
 from litmetrics.core.schema import SemanticType
-from litmetrics.ui import cache, state, tables
+from litmetrics.ui import cache, state, style, tables
 from litmetrics.ui.pages.profile import inspector, measure_tables, shared
 
 _CFG = ProfileConfig
 
-# Views of the Columns tab: the semantic types each one covers, and its Material icon.
-_VIEWS: dict[str, tuple[tuple[SemanticType, ...], str]] = {
-    "Overview": (tuple(SemanticType), "table_rows"),
-    "Numeric": (cols.NUMERIC_TYPES, "123"),
-    "Categorical": (cols.CATEGORICAL_TYPES, "category"),
-    "Dates": (cols.DATE_TYPES, "calendar_month"),
-    "Text & ids": (cols.TEXT_TYPES, "notes"),
+# Views of the Columns tab: the semantic types each one covers.
+_VIEWS: dict[str, tuple[SemanticType, ...]] = {
+    "Overview": tuple(SemanticType),
+    "Numeric": cols.NUMERIC_TYPES,
+    "Categorical": cols.CATEGORICAL_TYPES,
+    "Dates": cols.DATE_TYPES,
+    "Text & ids": cols.TEXT_TYPES,
 }
 
 
@@ -28,20 +28,22 @@ def tab() -> None:
     """Overview of every column, or the table of one semantic type."""
     active = shared.active()
     dataset_id, dataset, schema = active.whole.dataset_id, active.whole.dataset, active.view.schema
-    sizes = {view: len(schema.names_of(kinds)) for view, (kinds, _) in _VIEWS.items()}
+    sizes = {view: len(schema.names_of(kinds)) for view, kinds in _VIEWS.items()}
     # Only views that have columns in this dataset.
     views = [view for view in _VIEWS if sizes[view]]
-    view = st.segmented_control(
-        "View",
-        views,
-        default="Overview",
-        format_func=lambda v: f":material/{_VIEWS[v][1]}: {v} ({sizes[v]})",
-        label_visibility="collapsed",
-        key=state.widget_key("columns_view"),
-    )
+    with style.box("switch", "columns"):
+        view = st.segmented_control(
+            "View",
+            views,
+            default="Overview",
+            # The count in italics: the stylesheet draws it upright, in the data font.
+            format_func=lambda v: f"{v} *{sizes[v]}*",
+            label_visibility="collapsed",
+            key=state.widget_key("columns_view"),
+        )
     # Clicking the selected option again deselects it: fall back to the overview.
     view = view or "Overview"
-    names = schema.names_of(_VIEWS[view][0])
+    names = schema.names_of(_VIEWS[view])
     df = dataset.df
 
     # One table key per view and set of skipped columns: a selected row never points to a
@@ -85,7 +87,7 @@ def _overview(active: shared.Active) -> str | None:
         "Filter by type",
         kinds,
         selection_mode="multi",
-        format_func=lambda k: f"{k.value} ({counts[k.value]})",
+        format_func=lambda k: f"{k.value} · {counts[k.value]}",
         label_visibility="collapsed",
         key=state.widget_key("overview_types"),
     )

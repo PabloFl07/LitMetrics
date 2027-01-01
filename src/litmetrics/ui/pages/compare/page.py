@@ -97,7 +97,7 @@ def _pair_row(
             _selector("A", others)
         else:
             _side_card("A", active)
-    with middle, st.container(key="compare_swap", horizontal_alignment="center"):
+    with middle, style.box("swap", horizontal_alignment="center"):
         # The label names the button for screen readers; the stylesheet hides it from view.
         st.button(
             "Swap A and B",
@@ -153,11 +153,16 @@ def _on_choose() -> None:
 
 def _letter(letter: str) -> str:
     """Badge of a side: A in the accent, B in yellow, as in every chart."""
-    color = "primary" if letter == "A" else "yellow"
+    color = "blue" if letter == "A" else "yellow"
     return f":{color}-badge[**{letter}**]"
 
 
 # Summary cards
+
+
+def _whole(value: str) -> str:
+    """``value`` with no-break spaces, so it is never split in two lines."""
+    return value.replace(" ", _NBSP)
 
 
 def _summary(pair: shared.Pair, base_a: BaseProfile, base_b: BaseProfile) -> None:
@@ -187,17 +192,16 @@ def _summary(pair: shared.Pair, base_a: BaseProfile, base_b: BaseProfile) -> Non
         ("Memory", text.format_bytes(base_a.memory_bytes),
          text.format_bytes(base_b.memory_bytes), memory, memory_note),
     )  # fmt: skip
-    # "compare_summary" only restyles the value of A inside the headline cards.
-    with st.container(key="compare_summary"):
+    # The part "summary" only restyles the value of A inside the headline cards.
+    with style.box("summary"):
         style.headline(
             [
                 style.Headline(
                     label,
-                    # A and the arrow never part (no-break spaces); a narrow card wraps after
-                    # the arrow, then between the number of B and its unit ("108.1 KB" in the
-                    # large font of a variant), never inside a word. A in italics: the
-                    # stylesheet draws it smaller, in its color.
-                    f"*{f'{value_a}{_NBSP}{_ARROW}'.replace(' ', _NBSP)}* {value_b}",
+                    # Each value stays whole ("108.1 KB"), A with its arrow: a narrow card wraps
+                    # only between them. A in italics: the stylesheet draws it smaller, in its
+                    # color.
+                    f"*{_whole(f'{value_a} {_ARROW}')}* {_whole(value_b)}",
                     note=note if diff else "No change",
                     note_color="yellow" if diff else "off",
                 )

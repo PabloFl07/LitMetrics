@@ -6,10 +6,7 @@
 # Largest upload (MB). Same value as ``LoadConfig.max_upload_mb`` (tests/test_cli.py).
 maxUploadSize = 700
 
-# The theme lives in src/litmetrics/ui/themes/theme_<n>.toml, one file per style variant, and
-# each variant has its stylesheet in src/litmetrics/ui/styles/ (variant 0: styles.css, n:
-# styles_<n>.css). Pick a variant with ``uv run litmetrics --style <n>``; without it, variant
-# 0 is used. Keep every theme key out of this file: a key set here overrides the same key of
-# every variant.
+# The theme is src/litmetrics/ui/theme.toml. Keep every theme key out of this file: a key set
+# here overrides the same key there.
 [theme]
-base = "src/litmetrics/ui/themes/theme_0.toml"
+base = "src/litmetrics/ui/theme.toml"
