@@ -7,10 +7,16 @@ change behavior).
 
 ## [Unreleased]
 
+## [0.8.0] - 2027-01-01
+
 ### Changed
 
 - New look, in light and dark mode: a navy top bar, a gray page with white cards, navy for
   what is selected and amber for the active page and tab, Figtree and Roboto Mono. The sidebar has the logo.
+- The Columns tab of Profile has the layout of Compare: the list of columns with their type and
+  missing values (in red above the share Issues reports) and a filter by type, and beside it the
+  column picked, the first one to begin with. Its chart comes first, with the measures in a row
+  under it.
 - The kinds of chart of Visualization are in one row above the chart, with Reset and
   "Save / load chart".
 - One definition of each quality problem for every page (`core/quality.py`). Profile now counts as
@@ -30,6 +36,8 @@ change behavior).
 ### Removed
 
 - The style variants: `--style`, `LITMETRICS_STYLE` and their themes and stylesheets.
+- The overview table of the Columns tab, with its small distributions, and its tables of measures
+  per type. The measures of each column are in its detail.
 
 ### Fixed
 
@@ -321,7 +329,8 @@ change behavior).
 
 - Project structure: Streamlit app with top navigation, uv, ruff, pre-commit and pytest.
 
-[Unreleased]: https://github.com/PabloFl07/LitMetrics/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/PabloFl07/LitMetrics/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/PabloFl07/LitMetrics/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/PabloFl07/LitMetrics/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/PabloFl07/LitMetrics/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/PabloFl07/LitMetrics/compare/v0.4.0...v0.5.0

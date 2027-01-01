@@ -3,7 +3,7 @@
 Streamlit app to explore a dataset: load a file, check its quality and plot it with ECharts.
 Flow of the user: Load → Profile → Cleaning → Visualization, and Compare for two datasets.
 
-Status (0.7.0): Home, Load (CSV, SQLite, Excel, Parquet, Feather), Profile, Cleaning (findings
+Status (0.8.0): Home, Load (CSV, SQLite, Excel, Parquet, Feather), Profile, Cleaning (findings
 in stages, user decisions, rulesets as JSON, report), Visualization (a chart builder: 7 kinds,
 row filters, style, save / load as JSON), Compare (pair A / B with swap, summary cards, columns
 panel List / Matrix, detail of a column) and Export (CSV, Parquet, Feather, from the sidebar)

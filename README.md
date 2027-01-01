@@ -7,7 +7,7 @@
 [![Python](https://img.shields.io/badge/python-3.14-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Streamlit](https://img.shields.io/badge/streamlit-1.66-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
-[![Version](https://img.shields.io/badge/version-0.7.0-blue)](pyproject.toml)
+[![Version](https://img.shields.io/badge/version-0.8.0-blue)](pyproject.toml)
 
 </div>
 
@@ -192,6 +192,7 @@ src/litmetrics/
     ├── opened.py       The active dataset with its id and schema
     ├── skip.py         "Skip columns" selector shared by Profile and Visualization
     ├── file_name.py    "File name" field of every download
+    ├── column_list.py  List of columns to pick one from (Compare, Profile)
     ├── lists.py        Rows of the lists of datasets and rulesets
     ├── sidebar.py      Dataset and table switcher, shown on every page
     ├── styles/         Stylesheets
