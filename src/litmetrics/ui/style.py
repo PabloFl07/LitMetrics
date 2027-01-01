@@ -34,6 +34,7 @@ type Part = Literal[
     "card",
     "headline",
     "measures",
+    "row",  # picked
     "switch",
     # Cleaning
     "feed",
@@ -44,7 +45,6 @@ type Part = Literal[
     # Compare
     "summary",
     "swap",
-    "row",  # picked
     "only-one-side",
     "only-b",
     "distance",

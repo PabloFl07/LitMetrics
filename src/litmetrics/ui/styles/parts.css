@@ -72,3 +72,60 @@
   font-variant-numeric: tabular-nums;
   font-weight: 500;
 }
+
+/* ---------- row (picked): a column of a list (ui/column_list.py) --------------------------
+ * The button of the row is laid over it, invisible: the whole row is its target, and the dot,
+ * name, type and distance underneath are what the eye reads.
+ */
+[class*="st-key-lm-row--"] {
+  position: relative;
+  min-height: 44px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  /* Streamlit gives rows a negative vertical margin, for which neighbours would overlap, and lets
+   * them scroll, which the button laid over would trigger. */
+  margin-block: 0;
+  overflow: hidden;
+}
+
+[class*="st-key-lm-row--"]:hover,
+[class*="st-key-lm-row--picked--"] {
+  background-color: var(--lm-accent-soft);
+}
+
+[class*="st-key-lm-row--picked--"] {
+  box-shadow: inset 3px 0 0 var(--lm-accent);
+}
+
+[class*="st-key-lm-row--"] code {
+  padding: 0;
+  background-color: transparent;
+  overflow-wrap: break-word;
+}
+
+/* The type, smaller than the name above it. */
+[class*="st-key-lm-row--"] [data-testid="stCaptionContainer"] p {
+  font-size: 0.75rem;
+}
+
+[class*="st-key-lm-row--"] [data-testid="stElementContainer"]:has([data-testid="stButton"]) {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: auto;
+}
+
+/* Its tooltip wraps the button: every wrapper must fill the row to be clickable. */
+[class*="st-key-lm-row--"] :is([data-testid="stButton"], [data-testid="stButton"] *) {
+  width: 100%;
+  height: 100%;
+}
+
+[class*="st-key-lm-row--"] button {
+  opacity: 0;
+}
+
+[class*="st-key-lm-row--"]:has(button:focus-visible) {
+  outline: 2px solid var(--lm-accent-text);
+  outline-offset: -2px;
+}

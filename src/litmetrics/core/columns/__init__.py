@@ -1,11 +1,9 @@
-"""Column table of the Profile page: what each column holds, described for its semantic type.
+"""What each column holds, described for its semantic type: the Columns tab of Profile, and the
+numeric measures Compare reads.
 
-Two levels:
-- ``column_overview``: one short row per column (type, missing, distinct values and the bars
-  of a small chart);
-- per-type tables (``numeric_stats``, ``categorical_stats``, ``datetime_stats``,
-  ``text_stats``), each with only the measures that make sense for its type, and
-  ``inspect_column`` with the row and the chart data of one column.
+One table per type (``numeric_stats``, ``categorical_stats``, ``datetime_stats``, ``text_stats``),
+each with only the measures that make sense for it, and ``inspect_column`` with the row and the
+chart data of one column.
 
 Every table is computed column by column, so a table of one column (the column inspector) costs
 only that column and gives the same row as the whole table.
@@ -22,7 +20,7 @@ Cost on large datasets (docs/performance.md):
 - Date columns are already ``datetime64`` (``schema.apply_schema``): nothing here parses
   dates (R-L2).
 
-Modules: ``tables`` (the per-type tables and the overview), ``bars`` (the small charts) and
+Modules: ``tables`` (the per-type tables), ``bars`` (the small charts) and
 ``inspector`` (one column in detail). The measures themselves are in ``core/measures.py``, shared
 with the other pages.
 """
@@ -47,10 +45,8 @@ from litmetrics.core.columns.tables import (
     DATE_TYPES,
     NUMERIC_STATS_COLUMNS,
     NUMERIC_TYPES,
-    OVERVIEW_COLUMNS,
     TEXT_TYPES,
     categorical_stats,
-    column_overview,
     datetime_stats,
     numeric_stats,
     shape_label,
@@ -62,14 +58,12 @@ __all__ = [
     "DATE_TYPES",
     "NUMERIC_STATS_COLUMNS",
     "NUMERIC_TYPES",
-    "OVERVIEW_COLUMNS",
     "TEXT_TYPES",
     "Bars",
     "ColumnDetail",
     "DetailLimits",
     "bar_index",
     "categorical_stats",
-    "column_overview",
     "datetime_bars",
     "datetime_stats",
     "inspect_column",

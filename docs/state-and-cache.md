@@ -80,7 +80,7 @@ cache. `core/` is pure, so this holds as long as nobody calls an in-place pandas
 ### Results: `st.cache_data`
 
 The Profile wrappers (`base_profile`, `rows_with_missing`, `correlation`, `numeric_stats`,
-`categorical_stats`, `datetime_stats`, `text_stats`, `column_overview`, `inspect_column`)
+`inspect_column`)
 use `@st.cache_data`. They return aggregates whose size grows with the number of columns, not
 of rows, so copying them on each hit is cheap (R-C1). Each has a `max_entries`
 (`ProfileConfig.cache_max_datasets`, or `cache_max_columns` for the inspector) (R-C3).

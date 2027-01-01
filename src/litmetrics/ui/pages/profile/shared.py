@@ -61,4 +61,6 @@ def metric(
     where: Any, label: str, value: Any, note: str | None = None, help_text: str | None = None
 ) -> None:
     """A metric whose ``note`` is a neutral remark under the value, not a rise or a fall."""
-    where.metric(label, value, note, delta_color="off", delta_arrow="off", help=help_text)
+    where.metric(
+        label, value, note, delta_color="off", delta_arrow="off", help=help_text, width="content"
+    )

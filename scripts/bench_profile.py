@@ -108,9 +108,7 @@ def main() -> None:
 
     base = step("base_profile", lambda: profile.base_profile(df, workers))
     numeric_names = schema.names_of(cols.NUMERIC_TYPES)
-    numeric = step(
-        "numeric_stats", lambda: cols.numeric_stats(df, numeric_names, sample_rows, workers)
-    )
+    step("numeric_stats", lambda: cols.numeric_stats(df, numeric_names, sample_rows, workers))
     step(
         "categorical_stats",
         lambda: cols.categorical_stats(df, schema.names_of(cols.CATEGORICAL_TYPES)),
@@ -122,10 +120,6 @@ def main() -> None:
     step(
         "text_stats",
         lambda: cols.text_stats(df, schema.names_of(cols.TEXT_TYPES), schema, base, sample_rows),
-    )
-    step(
-        "column_overview",
-        lambda: cols.column_overview(df, schema, base, numeric, sample_rows, workers),
     )
     for method in ("pearson", "spearman"):
         step(

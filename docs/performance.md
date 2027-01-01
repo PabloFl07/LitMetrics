@@ -259,7 +259,6 @@ operations are what the rules rely on.
 | `apply_schema` | 4,129 ms | 184 ms |
 | `base_profile` | 3,694 ms | 478 ms |
 | `numeric_stats` | 2,779 ms, +1,325 MB | 185 ms |
-| `column_overview` | 1,254 ms | 88 ms |
 | Pearson | 1,928 ms, +985 MB | 565 ms |
 | Spearman (200,000-row sample) | 4,246 ms | 477 ms |
 | Rerun of any Profile tab with the cache | 17-31 ms | 17-31 ms |

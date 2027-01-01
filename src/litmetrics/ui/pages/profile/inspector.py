@@ -1,9 +1,10 @@
-"""Inspector of one column in the Columns tab: its headline measures and charts, laid out for its
-semantic type.
+"""Inspector of one column in the Columns tab: its chart and, under it, its headline measures, laid
+out for its semantic type.
 """
 
 import pandas as pd
 import streamlit as st
+from streamlit.delta_generator import DeltaGenerator
 
 from litmetrics.config import ProfileConfig
 from litmetrics.core import columns as cols
@@ -11,7 +12,7 @@ from litmetrics.core import quality
 from litmetrics.core.schema import SemanticType
 from litmetrics.ui import cache, charts, echarts, state, style, text, theme
 from litmetrics.ui.pages.profile import shared
-from litmetrics.ui.pages.profile.measure_tables import (
+from litmetrics.ui.pages.profile.measures import (
     BLANK_HELP,
     GROUPS,
     MEASURES,
@@ -26,6 +27,9 @@ _CFG = ProfileConfig
 _CHART_HEIGHT = "200px"
 # Height of the histogram / boxplot of the numeric column inspector.
 _INSPECT_CHART_HEIGHT = "240px"
+# Characters shown of the most common value, so the measures stay in one row. The chart above and
+# the help of the measure have it whole.
+_MODE_WIDTH = 20
 # Material icon of each chart of the numeric column inspector.
 _NUMERIC_CHART_ICONS = {"Histogram": "bar_chart", "Boxplot": "candlestick_chart"}
 
@@ -57,8 +61,7 @@ def inspector(active: shared.Active, name: str) -> None:
                 return
             _inspect_numeric(name, stats, detail)
         elif kind in cols.CATEGORICAL_TYPES:
-            _inspect_categorical(table.iloc[0])
-            _top_values(name, detail)
+            _inspect_categorical(name, table.iloc[0], detail)
         elif kind in cols.DATE_TYPES:
             _inspect_dates(name, table.iloc[0], detail)
         else:
@@ -67,27 +70,20 @@ def inspector(active: shared.Active, name: str) -> None:
             shared.sample_note(dataset, "Charts are")
 
 
+def _measures() -> DeltaGenerator:
+    """Row for the headline measures, under the chart. Each one is as wide as its text, so none is
+    cut: on a narrow screen the last ones move to another line.
+    """
+    return st.container(horizontal=True, horizontal_alignment="distribute", gap="small")
+
+
 def _inspect_numeric(name: str, stats: pd.Series, detail: cols.ColumnDetail) -> None:
-    """Headline measures, histogram or boxplot, and every measure in cards."""
+    """Histogram or boxplot, headline measures, and every measure in cards."""
     if stats["unparsed"]:
         st.caption(
             f":material/warning: {stats['unparsed']:,} values were not numbers in the file "
             "(words, units...). They are counted as missing."
         )
-    median, mean, iqr, outliers, skew = st.columns(5)
-    shared.metric(median, "Median", text.number(stats["median"]))
-    shared.metric(mean, "Mean", text.number(stats["mean"]))
-    shared.metric(
-        iqr, "IQR", text.number(stats["iqr"]), help_text="Width of the middle half of the values"
-    )
-    shared.metric(
-        outliers,
-        "Outliers",
-        f"{stats['outliers']:,}",
-        f"{stats['outliers_pct']:.1f}% of the values",
-    )
-    shared.metric(skew, "Skewness", format_stat("skew", stats["skew"]), stats["shape"] or None)
-
     chart = st.segmented_control(
         "Chart",
         list(_NUMERIC_CHART_ICONS),
@@ -103,6 +99,19 @@ def _inspect_numeric(name: str, stats: pd.Series, detail: cols.ColumnDetail) -> 
     else:
         _histogram(name, stats, detail.bars)
 
+    row = _measures()
+    shared.metric(row, "Median", text.number(stats["median"]))
+    shared.metric(row, "Mean", text.number(stats["mean"]))
+    shared.metric(
+        row, "IQR", text.number(stats["iqr"]), help_text="Width of the middle half of the values"
+    )
+    shared.metric(
+        row,
+        "Outliers",
+        f"{stats['outliers']:,}",
+        f"{stats['outliers_pct']:.1f}% of the values",
+    )
+    shared.metric(row, "Skewness", format_stat("skew", stats["skew"]), stats["shape"] or None)
     _all_measures(stats)
 
 
@@ -187,32 +196,43 @@ def _boxplot(name: str, stats: pd.Series, detail: cols.ColumnDetail) -> None:
     echarts.show(option, height=_INSPECT_CHART_HEIGHT, key=_numeric_chart_key(name))
 
 
-def _inspect_categorical(stats: pd.Series) -> None:
-    """Headline measures of a categorical or boolean column."""
-    unique, mode, rare, variants = st.columns(4)
-    shared.metric(unique, "Distinct values", f"{stats['unique']:,}")
-    shared.metric(mode, "Most common", str(stats["mode"]), f"{stats['mode_pct']:.1f}% of the rows")
+def _inspect_categorical(name: str, stats: pd.Series, detail: cols.ColumnDetail) -> None:
+    """Most common values of a categorical or boolean column, its headline measures and its
+    spelling variants, if any.
+    """
+    _top_values(name, detail)
+    row = _measures()
+    mode = str(stats["mode"])
+    short = mode if len(mode) <= _MODE_WIDTH else f"{mode[: _MODE_WIDTH - 1]}…"
+    shared.metric(row, "Distinct values", f"{stats['unique']:,}")
     shared.metric(
-        rare,
+        row,
+        "Most common",
+        short,
+        f"{stats['mode_pct']:.1f}% of the rows",
+        help_text=None if short == mode else text.md(mode),
+    )
+    shared.metric(
+        row,
         "Rare categories",
         stats["rare"],
         help_text=f"Less than {quality.RARE_SHARE:.0%} of the rows",
     )
     shared.metric(
-        variants,
+        row,
         "Spelling variants",
         stats["variants"],
         help_text="Same value with other case, accents, punctuation or spaces",
     )
-
-
-def _top_values(name: str, detail: cols.ColumnDetail) -> None:
-    """Spelling variants, if any, and the most common values as horizontal bars."""
     if detail.variants:
         listed = "\n".join(
             f"- {' / '.join(text.code(repr(v)) for v in group)}" for group in detail.variants[:5]
         )
         st.warning(f"Same value written in different ways:\n{listed}", icon=":material/spellcheck:")
+
+
+def _top_values(name: str, detail: cols.ColumnDetail) -> None:
+    """The most common values as horizontal bars."""
     bars = detail.bars
     st.markdown("**Most common values**")
     if detail.other_values:
@@ -227,27 +247,7 @@ def _top_values(name: str, detail: cols.ColumnDetail) -> None:
 
 
 def _inspect_dates(name: str, stats: pd.Series, detail: cols.ColumnDetail) -> None:
-    """Headline measures of a date column and its rows over time."""
-    # Two rows of three: six metrics in one row cut the dates short.
-    first, last, span = st.columns(3)
-    frequency, unparsed, future = st.columns(3)
-    shared.metric(first, "From", f"{stats['min']:%Y-%m-%d}")
-    shared.metric(last, "To", f"{stats['max']:%Y-%m-%d}")
-    shared.metric(span, "Span", f"{stats['span_days']:,} days")
-    shared.metric(
-        frequency,
-        "Spacing",
-        stats["frequency"] or "—",
-        help_text="Usual gap between consecutive dates",
-    )
-    shared.metric(
-        unparsed,
-        "Not dates",
-        stats["unparsed"],
-        help_text="Values that could not be read as dates when the file was loaded",
-    )
-    shared.metric(future, "In the future", stats["future"])
-
+    """Rows over time of a date column and its headline measures."""
     bars = detail.bars
     st.markdown("**Rows over time**")
     echarts.show(
@@ -256,32 +256,34 @@ def _inspect_dates(name: str, stats: pd.Series, detail: cols.ColumnDetail) -> No
         key=f"profile_dates_{name}",
     )
 
+    row = _measures()
+    shared.metric(row, "From", f"{stats['min']:%Y-%m-%d}")
+    shared.metric(row, "To", f"{stats['max']:%Y-%m-%d}")
+    shared.metric(row, "Span", f"{stats['span_days']:,} days")
+    shared.metric(
+        row,
+        "Spacing",
+        stats["frequency"] or "—",
+        help_text="Usual gap between consecutive dates",
+    )
+    shared.metric(
+        row,
+        "Not dates",
+        stats["unparsed"],
+        help_text="Values that could not be read as dates when the file was loaded",
+    )
+    shared.metric(row, "In the future", stats["future"])
+
 
 def _inspect_text(
     name: str, kind: SemanticType, stats: pd.Series, detail: cols.ColumnDetail
 ) -> None:
-    """Headline measures of a text or identifier column, its lengths and some examples."""
+    """Lengths of a text or identifier column, some examples and its headline measures."""
     if kind is SemanticType.IDENTIFIER:
         st.caption(
             ":material/key: Identifier: (almost) one distinct value per row. Useful to join "
             "tables, not for statistics or charts."
         )
-    length, blank, unique, repeated = st.columns(4)
-    shared.metric(
-        length,
-        "Length",
-        f"{stats['len_min']} to {stats['len_max']}",
-        f"{stats['len_mean']:.0f} on average",
-    )
-    shared.metric(blank, "Blank", stats["blank"], help_text=BLANK_HELP)
-    shared.metric(unique, "Distinct", f"{stats['unique_pct']:.1f}%")
-    shared.metric(
-        repeated,
-        "Repeated values",
-        f"{stats['repeated']:,}",
-        help_text=REPEATED_HELP,
-    )
-
     chart, examples = st.columns([3, 2])
     with chart:
         bars = detail.bars
@@ -294,6 +296,22 @@ def _inspect_text(
     with examples:
         st.markdown("**Examples**")
         st.dataframe(detail.examples, hide_index=True)
+
+    row = _measures()
+    shared.metric(
+        row,
+        "Length",
+        f"{stats['len_min']} to {stats['len_max']}",
+        f"{stats['len_mean']:.0f} on average",
+    )
+    shared.metric(row, "Blank", stats["blank"], help_text=BLANK_HELP)
+    shared.metric(row, "Distinct", f"{stats['unique_pct']:.1f}%")
+    shared.metric(
+        row,
+        "Repeated values",
+        f"{stats['repeated']:,}",
+        help_text=REPEATED_HELP,
+    )
 
 
 def now() -> pd.Timestamp:

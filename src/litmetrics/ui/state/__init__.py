@@ -10,6 +10,7 @@ package (``state.get_dataset()``), never its modules:
     dataset     The active dataset, its schema and the columns left out
     charts      The chart builder of Visualization
     compare     The pair of Compare and the column shown
+    profile     The column shown in the Columns tab of Profile
     clean       Cleaning: decisions, column rules, the ruleset being edited, the rule editors
 
 What each key holds is said where its slot is declared.
@@ -82,6 +83,10 @@ from litmetrics.ui.state.dataset import (
     set_skipped_columns,
     switch_dataset,
     sync_switcher,
+)
+from litmetrics.ui.state.profile import (
+    get_profile_column,
+    set_profile_column,
 )
 from litmetrics.ui.state.slots import (
     init_state,
@@ -156,6 +161,7 @@ __all__ = [
     "get_domain_editor",
     "get_multipart",
     "get_part",
+    "get_profile_column",
     "get_read_error",
     "get_rule_editor",
     "get_skipped_columns",
@@ -196,6 +202,7 @@ __all__ = [
     "set_domain_editor",
     "set_multipart",
     "set_part_id",
+    "set_profile_column",
     "set_read_error",
     "set_rule_editor",
     "set_schema",

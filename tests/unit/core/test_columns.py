@@ -481,7 +481,7 @@ def test_first_non_blank_skips_blank_and_missing_across_chunks():
     assert tables._first_non_blank(pd.Series([None, " "])) == ""
 
 
-# One column (inspector) and overview
+# One column (inspector)
 
 # Limits of the detail in these tests: small enough to see them act.
 _LIMITS = cols.DetailLimits(sample_rows=1000, outliers=5, examples=3)
@@ -562,33 +562,3 @@ def test_inspect_column_counts_unparsed_values(typed_df):
         now=None,
     )
     assert table.loc[0, "unparsed"] == 2
-
-
-def test_column_overview(typed_df, typed_schema):
-    """One row per column in dataset order, with a mini distribution where it makes sense.
-
-    Case: columns are reordered by type, or ids get a meaningless distribution.
-    Affects: core/columns (column_overview)
-    How: builds the overview and checks order, the empty distribution of ``code`` and the
-    total of ``rating``.
-    """
-    numeric = cols.numeric_stats(typed_df, ["value", "rating"], 1000)
-    base = base_profile(typed_df)
-    table = cols.column_overview(typed_df, typed_schema, base, numeric, 1000).set_index("column")
-    assert list(table.index) == list(typed_df.columns)
-    assert "summary" not in table.columns
-    assert table.loc["code", "distribution"] == []
-    assert sum(table.loc["rating", "distribution"]) == 40
-
-
-def test_column_overview_all_missing_column():
-    """An all-missing numeric column has an empty distribution.
-
-    Case: the histogram of no values raises and the whole overview fails.
-    Affects: core/columns (column_overview)
-    How: builds the overview of a column of two NaN.
-    """
-    df = pd.DataFrame({"empty": [np.nan, np.nan]})
-    numeric = cols.numeric_stats(df, ["empty"], 1000)
-    table = cols.column_overview(df, schema_of(empty=T.NUMERIC), base_profile(df), numeric, 1000)
-    assert table.loc[0, "distribution"] == []

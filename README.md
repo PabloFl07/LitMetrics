@@ -66,8 +66,8 @@ header, dates and numbers stored as text, and datasets with millions of rows.
 - **Data quality report**: the issues as a Markdown file (`<file>_issues.md`), with why each
   kind matters and what to do about it, a summary of the dataset and its columns, and the
   exact criterion of each issue.
-- **Columns**: an overview with one row per column, one table per semantic type with the
-  measures that make sense for it, and an inspector for any column (histogram and boxplot,
+- **Columns**: the list of columns with their missing values and a filter by type, and beside it
+  the column picked, with the measures that make sense for its type (histogram and boxplot,
   top values, date ranges, text lengths and examples).
 - **Missing values**: by column, by row, and a sample of incomplete rows.
 - **Correlation**: Pearson or Spearman heatmap of the numeric columns and the strongest pairs.

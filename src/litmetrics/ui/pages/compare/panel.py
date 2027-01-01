@@ -12,6 +12,7 @@ import streamlit as st
 from litmetrics.config import CompareConfig
 from litmetrics.core import compare
 from litmetrics.ui import charts, state, style, text, theme
+from litmetrics.ui.column_list import Row, column_list
 from litmetrics.ui.pages.compare import shared
 
 type Filter = Literal["all", "changed", "same"]
@@ -21,10 +22,6 @@ _VIEW_KEY = state.widget_key("compare_view")
 _FILTER_KEY = state.widget_key("compare_filter")
 _VIEWS = ("List", "Matrix")
 _FILTER_LABELS: dict[Filter, str] = {"all": "All", "changed": "Changed", "same": "Same"}
-# From this many rows the list scrolls inside a box of this height (px), so the detail next to
-# it stays in view.
-_LIST_SCROLL_ROWS = 12
-_LIST_HEIGHT = 700
 # Verdict dot of a row of the list (a filled circle: Material icons are drawn as outlines).
 _DOT = "\u25cf"
 # Filled square of the legend of the matrix.
@@ -86,9 +83,8 @@ def panel(changes: Changes, structure: compare.Structure) -> compare.ColumnChang
         elif view == "Matrix":
             _matrix(shown, shown_filter)
         else:
-            # The position in the whole list names the row: it does not change with the filter,
-            # and column names may hold any character.
-            _list([(i, c) for i, c in enumerate(changes) if c in shown], picked)
+            rows = _rows([(i, c) for i, c in enumerate(changes) if c in shown])
+            column_list(rows, picked.name, state.set_compare_column, key="compare_pick")
         _footer(structure)
     return picked
 
@@ -109,42 +105,22 @@ def _picked(changes: Changes) -> compare.ColumnChange:
 # List
 
 
-def _list(shown: list[tuple[int, compare.ColumnChange]], picked: compare.ColumnChange) -> None:
-    """One clickable row per column: verdict dot, name, type and distance.
-
-    Each row holds a button laid over it (``styles/compare.css``), labelled with the column, its
-    verdict and distance for screen readers; the dot shows the verdict to the eye.
+def _rows(shown: list[tuple[int, compare.ColumnChange]]) -> list[Row]:
+    """A row per column: verdict dot, name, type and distance. The dot shows the verdict to the
+    eye; screen readers hear it.
     """
-    height = _LIST_HEIGHT if len(shown) > _LIST_SCROLL_ROWS else "content"
-    with st.container(height=height, border=False, gap=None):
-        for position, row in shown:
-            name, verdict = row.name, row.verdict
-            look: style.State | None = "picked" if row is picked else None
-            color = shared.VERDICT_COLORS[verdict]
-            # wrap=False: a long name wraps inside its own cell, the distance stays on the right.
-            with style.box(
-                "row",
-                position,
-                state=look,
-                horizontal=True,
-                vertical_alignment="center",
-                gap="small",
-                wrap=False,
-            ):
-                st.markdown(f":{color}[{_DOT}]", width="content")
-                # The type as a caption: smaller than the name.
-                with st.container(gap=None, width="stretch"):
-                    st.markdown(text.code(name))
-                    st.caption(str(row.semantic_type))
-                st.markdown(f"`{row.distance:.3f}`", width="content")
-                st.button(
-                    f"{text.md(name)}: {verdict}, distance {row.distance:.3f}",
-                    key=f"compare_pick_{position}",
-                    help=verdict,
-                    on_click=state.set_compare_column,
-                    args=(name,),
-                    type="tertiary",
-                )
+    return [
+        Row(
+            position,
+            change.name,
+            caption=str(change.semantic_type),
+            mark=f":{shared.VERDICT_COLORS[change.verdict]}[{_DOT}]",
+            value=f"`{change.distance:.3f}`",
+            says=f"{change.verdict}, distance {change.distance:.3f}",
+            tip=change.verdict,
+        )
+        for position, change in shown
+    ]
 
 
 # Matrix

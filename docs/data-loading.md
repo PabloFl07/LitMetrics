@@ -450,8 +450,7 @@ runs `schema.prepare_dataset` under a "Reading the file…" spinner; `part` only
 dataset in the library. `options` is whatever
 frozen dataclass the format of the file uses. It returns
 `(LoadedDataset, Schema)`. The Profile wrappers (`base_profile`, `rows_with_missing`,
-`correlation`, `numeric_stats`, `categorical_stats`, `datetime_stats`, `text_stats`,
-`column_overview`, `inspect_column`) follow the same pattern with `dataset_id` and `_df`.
+`correlation`, `numeric_stats`, `inspect_column`) follow the same pattern with `dataset_id` and `_df`.
 The ones that count values that were not numbers or dates also take
 `LoadedDataset.unparsed` as `_unparsed`: it belongs to the dataset, so the id covers it. Each
 wrapper only calls one function of `core/` with cached inputs; `inspect_column`, for example,

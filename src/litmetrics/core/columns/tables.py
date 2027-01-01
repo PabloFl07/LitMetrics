@@ -1,4 +1,4 @@
-"""Tables of measures: one per semantic type (``*_stats``) and the overview of every column."""
+"""Tables of measures, one per semantic type (``*_stats``)."""
 
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -8,7 +8,6 @@ import pandas as pd
 from pandas.api import types as ptypes
 
 from litmetrics.core import measures
-from litmetrics.core.columns.bars import Bars, datetime_bars, numeric_bars, text_bars, top_bars
 from litmetrics.core.parallel import map_columns
 from litmetrics.core.profile import BaseProfile
 from litmetrics.core.quality import RARE_SHARE, SPELLING_MAX_DISTINCT, spelling_groups, tukey_fences
@@ -21,8 +20,6 @@ CATEGORICAL_TYPES = (SemanticType.CATEGORICAL, SemanticType.BOOLEAN)
 DATE_TYPES = (SemanticType.DATETIME,)
 TEXT_TYPES = (SemanticType.TEXT, SemanticType.IDENTIFIER)
 
-# Bars of the small distribution drawn in each row of the overview.
-OVERVIEW_BINS = 16
 # Categories listed for a single column.
 TOP_K = 10
 # Percentiles of the numeric table (quartiles included).
@@ -47,7 +44,6 @@ TEXT_STATS_COLUMNS = [
     "column", "semantic_type", "len_min", "len_mean", "len_max", "blank", "unique_pct",
     "repeated", "example",
 ]  # fmt: skip
-OVERVIEW_COLUMNS = ["column", "semantic_type", "missing_pct", "unique_pct", "distribution"]
 
 
 # Numeric
@@ -313,76 +309,3 @@ def _first_non_blank(series: pd.Series) -> str:
             if text.strip():
                 return text if len(text) <= EXAMPLE_WIDTH else text[: EXAMPLE_WIDTH - 1] + "…"
     return ""
-
-
-# Overview
-
-
-def column_overview(
-    df: pd.DataFrame,
-    schema: Schema,
-    base: BaseProfile,
-    numeric: pd.DataFrame,
-    sample_rows: int,
-    workers: int = 1,
-) -> pd.DataFrame:
-    """One short row per column: type, missing, distinct values and a distribution.
-
-    Columns: ``column``, ``semantic_type``, ``missing_pct``, ``unique_pct`` (from ``base``) and
-    ``distribution`` (the bar heights of a small chart of its values):
-    - numeric: one bar per value if there are few, else histogram without outliers;
-    - date: histogram over time;
-    - categorical / boolean: frequency of the most common values;
-    - text: histogram of the length of the values;
-    - identifier: empty (every value is different, there is nothing to draw).
-
-    Args:
-        base: Output of ``profile.base_profile(df)``.
-        numeric: Output of ``numeric_stats`` for the numeric columns.
-        workers: Threads, one column each. Same result.
-    """
-    numeric = numeric.set_index("column")
-    # Read before the threads start: they all share it.
-    by_column = base.by_column
-
-    def row(name: str, kind: SemanticType) -> dict[str, Any]:
-        stats = by_column.loc[name]
-        has_values = int(stats["missing"]) < base.n_rows
-        bars = (
-            _overview_bars(df[name], kind, int(stats["unique"]), numeric, sample_rows)
-            if has_values
-            else Bars()
-        )
-        return {
-            "column": name,
-            "semantic_type": kind.value,
-            "missing_pct": float(stats["missing_pct"]),
-            "unique_pct": float(stats["unique_pct"]),
-            "distribution": list(bars.counts),
-        }
-
-    rows = map_columns(lambda c: row(c.name, c.semantic_type), schema.columns, workers)
-    return pd.DataFrame(rows, columns=OVERVIEW_COLUMNS)
-
-
-def _overview_bars(
-    series: pd.Series,
-    kind: SemanticType,
-    unique: int,
-    numeric: pd.DataFrame,
-    sample_rows: int,
-) -> Bars:
-    """Small chart of a column with at least one value, for the overview."""
-    if kind in NUMERIC_TYPES:
-        stats = numeric.loc[series.name]
-        if not stats["count"]:
-            return Bars()
-        return numeric_bars(series, stats, unique, OVERVIEW_BINS, sample_rows)
-    if kind in CATEGORICAL_TYPES:
-        return top_bars(measures.value_counts(series), TOP_K)[0]
-    if kind in DATE_TYPES:
-        return datetime_bars(series, OVERVIEW_BINS, sample_rows)
-    if kind is SemanticType.TEXT:
-        return text_bars(series, OVERVIEW_BINS, sample_rows)
-    # Identifier: every value is different, there is nothing to draw.
-    return Bars()

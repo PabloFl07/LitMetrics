@@ -16,8 +16,8 @@ The cache is shared by all sessions, so two users uploading the same file read i
   number of columns, never with the number of rows (R-C1). One wrapper per section, not per
   measure (R-C6), each with a limit of entries (R-C3).
 
-Which id to pass. Measures of one column (the per-type tables, the overview, the inspector,
-the correlation of some columns) do not depend on the other columns, so they take the id of the
+Which id to pass. Measures of one column (the numeric table, the inspector, the correlation
+of some columns) do not depend on the other columns, so they take the id of the
 whole dataset with the whole DataFrame, and the columns to describe as ``names``. Leaving
 columns out of the profile then reuses them instead of computing them again. Only what depends
 on the set of columns (``base_profile``: duplicate rows; ``rows_with_missing``) takes the id of
@@ -185,7 +185,7 @@ def correlation(
     return profile.correlation_matrix(_df, method, max_columns, _SAMPLE, columns=names)
 
 
-# Profile: Columns tab
+# Profile: Columns tab, and the numeric table Compare reads
 
 
 @st.cache_data(max_entries=_PROFILE_MAX, show_spinner="Describing numeric columns…", show_time=True)
@@ -197,52 +197,6 @@ def numeric_stats(
 ) -> pd.DataFrame:
     """Numeric table. ``_unparsed`` is ``LoadedDataset.unparsed`` of the same dataset."""
     return columns.numeric_stats(_df, names, _SAMPLE, _WORKERS, unparsed=_unparsed)
-
-
-@st.cache_data(
-    max_entries=_PROFILE_MAX, show_spinner="Describing categorical columns…", show_time=True
-)
-def categorical_stats(dataset_id: str, _df: pd.DataFrame, names: tuple[str, ...]) -> pd.DataFrame:
-    """Categorical and boolean table."""
-    return columns.categorical_stats(_df, names)
-
-
-@st.cache_data(max_entries=_PROFILE_MAX, show_spinner="Describing date columns…", show_time=True)
-def datetime_stats(
-    dataset_id: str,
-    _df: pd.DataFrame,
-    names: tuple[str, ...],
-    _unparsed: Mapping[str, int],
-    now: pd.Timestamp,
-) -> pd.DataFrame:
-    """Date table. ``now`` is part of the key, so the "future" count follows the clock."""
-    return columns.datetime_stats(_df, names, _unparsed, now)
-
-
-@st.cache_data(max_entries=_PROFILE_MAX, show_spinner="Describing text columns…", show_time=True)
-def text_stats(
-    dataset_id: str,
-    _df: pd.DataFrame,
-    names: tuple[str, ...],
-    schema: Schema,
-) -> pd.DataFrame:
-    """Text and identifier table. Reuses the cached base pass."""
-    base = base_profile(dataset_id, _df)
-    return columns.text_stats(_df, names, schema, base, _SAMPLE)
-
-
-@st.cache_data(max_entries=_PROFILE_MAX, show_spinner="Describing columns…", show_time=True)
-def column_overview(
-    dataset_id: str,
-    _df: pd.DataFrame,
-    schema: Schema,
-    _unparsed: Mapping[str, int],
-) -> pd.DataFrame:
-    """One row per column of ``schema``. Reuses the cached base pass and numeric table."""
-    base = base_profile(dataset_id, _df)
-    names = schema.names_of(columns.NUMERIC_TYPES)
-    numeric = numeric_stats(dataset_id, _df, names, _unparsed)
-    return columns.column_overview(_df, schema, base, numeric, _SAMPLE, _WORKERS)
 
 
 @st.cache_data(max_entries=ProfileConfig.cache_max_columns, show_spinner=False)

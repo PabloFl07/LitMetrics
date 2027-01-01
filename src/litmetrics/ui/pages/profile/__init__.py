@@ -2,14 +2,14 @@
 
 Headline quality numbers on top, then four tabs:
 - Issues: problems found, with a filter by kind.
-- Columns: an overview with one row per column and one table per semantic type, with only the
-  measures that make sense for it. Selecting a row of any of them inspects that column.
+- Columns: the list of columns, with a filter by semantic type, and beside it the one picked, with
+  only the measures that make sense for its type.
 - Missing values: by column, by row and a sample of incomplete rows.
 - Correlation: heatmap of the numeric columns and the strongest pairs.
 
 Modules: ``page`` (entry point, headline, Issues, Missing values, Correlation),
-``columns_tab`` (Columns tab), ``measure_tables`` (its table of each semantic type),
-``inspector`` (one column in detail) and ``shared`` (the active dataset and the pieces every tab
+``columns_tab`` (Columns tab), ``inspector`` (one column in detail), ``measures`` (names and
+formats of its measures) and ``shared`` (the active dataset and the pieces every tab
 uses).
 
 How it stays fast on large datasets (docs/performance.md):

@@ -100,11 +100,11 @@ def run_profile(
 ) -> None:
     """Load ``samples.every_type_frame`` and draw part of the Profile page.
 
-    ``tab`` and ``view`` are set through the widget keys before the page draws them. With
-    ``inspect`` (a column name), only the inspector of that column is drawn, since AppTest
-    cannot select a row of a table; ``chart`` picks the chart of a numeric column. ``skipped``
-    columns are left out of the profile. ``extra_numeric`` adds random numeric columns.
-    ``renamed`` gives columns other names, as ``(old, new)`` pairs (names that Markdown would
+    ``tab`` and ``view`` (group of the filter of Columns) are set through the widget keys before
+    the page draws them. With ``inspect`` (a column name), only the inspector of that column is
+    drawn; ``chart`` picks the chart of a numeric column. ``skipped`` columns are left out of the
+    profile. ``extra_numeric`` adds random numeric columns. ``renamed`` gives columns other names,
+    as ``(old, new)`` pairs (names that Markdown would
     read).
     """
     import importlib
@@ -136,7 +136,7 @@ def run_profile(
         return
     st.session_state[state.widget_key("profile_tab")] = tab
     if view is not None:
-        st.session_state[state.widget_key("columns_view")] = view
+        st.session_state[state.widget_key("columns_filter")] = view
     page.profile_page()
 
 

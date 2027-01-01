@@ -1,9 +1,9 @@
 """Integration tests: the app starts and every page and part of Profile draws without errors.
 
-These are the broad safety net: every page with and without a dataset, every Profile tab and
-Columns view, and the column inspector for each semantic type, on ``every_type_frame``, which
+These are the broad safety net: every page with and without a dataset, every Profile tab
+and the column inspector for each semantic type, on ``every_type_frame``, which
 holds the hard cases (placeholder dates, an all-missing column, undefined skewness).
-What each page shows is checked in ``test_load_page.py`` and the acceptance tests.
+What each page shows is checked in the module of the page and the acceptance tests.
 """
 
 from pathlib import Path
@@ -29,7 +29,6 @@ PROFILE_TABS = [
     "Missing values",
     "Correlation",
 ]
-COLUMN_VIEWS = ["Overview", "Numeric", "Categorical", "Dates", "Text & ids"]
 # One column of each semantic type and hard case of ``samples.every_type_frame``.
 INSPECTED_COLUMNS = [
     "id", "age", "score", "city", "active", "joined", "valid_until", "comment", "empty", "pair",
@@ -80,25 +79,13 @@ def test_profile_tab_renders(tab):
     _profile(tab)
 
 
-@pytest.mark.parametrize("view", COLUMN_VIEWS)
-def test_profile_columns_view_renders(view):
-    """Every view of the Columns tab draws a table.
-
-    Case: a view raises or shows nothing for the columns of its type.
-    Affects: ui/pages/profile/columns_tab.py (tab), core/columns
-    How: opens the Columns tab with each view and checks a dataframe is drawn.
-    """
-    at = _profile(PROFILE_TABS[1], view)
-    assert at.dataframe, "the view shows a table"
-
-
 @pytest.mark.parametrize("column", INSPECTED_COLUMNS)
 def test_profile_inspector_renders_every_type(column):
     """The inspector draws for a column of each type and each hard case.
 
     Case: the inspector of one type raises (e.g. a histogram of an all-missing column).
     Affects: ui/pages/profile/inspector.py (inspector), core/columns (inspect_column), ui/charts/
-    How: draws only the inspector of each column (AppTest cannot select a table row).
+    How: draws only the inspector of each column.
     """
     _profile(PROFILE_TABS[0], None, column)
 

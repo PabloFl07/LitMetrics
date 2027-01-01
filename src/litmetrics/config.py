@@ -101,8 +101,6 @@ class ProfileConfig:
     box_zoom_ratio: float = 3.0
     # Example values listed in the inspector of text and identifier columns.
     text_examples: int = 8
-    # Height (px) at which the column tables stop growing and scroll.
-    table_max_height: int = 560
 
 
 @dataclass(frozen=True)

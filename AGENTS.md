@@ -64,7 +64,7 @@ src/litmetrics/
                     What is measured of one dataset alone is kept with it (``KeptColumns``)
     report.py       Data quality report as Markdown (Issues tab, "Download report"), rendered
                     with Jinja2 from templates/issues_report.md.j2 and results already computed
-    columns/        Column table of Profile: overview, per-type tables, one column (inspector)
+    columns/        Measures of the columns: per-type tables, one column (inspector)
     library.py      DatasetLibrary: datasets kept in memory (LRU), listable and removable
     store.py        BoundedStore: the last things kept, with a lock (library, reports, checkpoints)
     files.py        Safe file names, and writes that never leave half a file
@@ -97,6 +97,7 @@ src/litmetrics/
                     Visualization, build_option(ChartData, StyleSpec, colors)
     skip.py         "Skip columns" selector shared by Profile and Visualization
     file_name.py    "File name" field of a download (extension of the format always added)
+    column_list.py  List of columns to pick one from (Compare, Columns tab of Profile)
     lists.py        Row of a list the user manages (title, Active badge, caption, buttons):
                     datasets in memory and of a file (Load), saved rulesets (Cleaning)
     echarts.py      The only module importing streamlit_echarts: ``echarts.show`` draws themed charts

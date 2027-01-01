@@ -110,7 +110,7 @@ editing one. A new file goes in that tuple.
 | --- | --- |
 | `frame.css` | Top bar, sidebar, page, running text, keyboard focus |
 | `widgets.css` | Streamlit widgets, the same on every page: tabs, buttons, pills, badges, numbers |
-| `parts.css` | Parts any page can use: `card`, `headline`, `switch`, `measures` |
+| `parts.css` | Parts any page can use: `card`, `headline`, `switch`, `measures`, `row` |
 | `cleaning.css`, `compare.css`, `visualization.css` | Parts of one page |
 
 Rules:
